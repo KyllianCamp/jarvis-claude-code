@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { AgentGroup, Dictation, Limits, PlanInfo, ProjectWorktree, SearchHit, Store, VoiceEvent, Worktree, WorktreeStatus } from '../shared/types'
+import type { Activities, AgentGroup, ClaudeEvent, Dictation, Limits, PlanInfo, ProjectWorktree, SearchHit, Store, Worktree, WorktreeStatus } from '../shared/types'
 
 const on = (channel: string, cb: (...a: any[]) => void) => {
   const h = (_e: unknown, ...a: any[]) => cb(...a)
@@ -38,7 +38,12 @@ const api = {
   listVoices: (): Promise<string[]> => ipcRenderer.invoke('voice:list'),
   speak: (text: string, voice: string, rate: number): Promise<boolean> => ipcRenderer.invoke('voice:speak', text, voice, rate),
   stopSpeaking: () => ipcRenderer.send('voice:stop'),
-  onVoiceEvent: (cb: (id: string, e: VoiceEvent) => void) => on('voice:event', cb),
+  onClaudeEvent: (cb: (id: string, e: ClaudeEvent) => void) => on('claude:event', cb),
+  getActivities: (): Promise<Activities> => ipcRenderer.invoke('activity:get'),
+  setViewed: (id: string | null) => ipcRenderer.send('activity:viewed', id),
+  reportScreen: (id: string, busy: boolean) => ipcRenderer.send('activity:screen', id, busy),
+  onActivities: (cb: (a: Activities) => void) => on('activity:changed', cb),
+  onOpenSession: (cb: (id: string) => void) => on('session:open', cb),
   onPtyData: (cb: (id: string, d: string) => void) => on('pty:data', cb),
   onPtyStarted: (cb: (id: string) => void) => on('pty:started', cb),
   onPtyExit: (cb: (id: string) => void) => on('pty:exit', cb),

@@ -4,7 +4,7 @@ import { join } from 'path'
 import { execFile } from 'child_process'
 import { homedir, userInfo } from 'os'
 import type { Limits, LimitWindow } from '../shared/types'
-import { voiceHooks } from './voice'
+import { claudeHooks } from './hooks'
 
 const dir = () => join(app.getPath('userData'), 'statusline')
 const statusFile = () => join(dir(), 'last-status.json')
@@ -28,7 +28,7 @@ esac
 `
   )
   chmodSync(script, 0o755)
-  writeFileSync(settingsFile(), JSON.stringify({ statusLine: { type: 'command', command: JSON.stringify(script) }, hooks: voiceHooks() }))
+  writeFileSync(settingsFile(), JSON.stringify({ statusLine: { type: 'command', command: JSON.stringify(script) }, hooks: claudeHooks() }))
 }
 
 const readRateLimits = (file: string) => {

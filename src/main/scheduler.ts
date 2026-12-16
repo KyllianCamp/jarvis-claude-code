@@ -1,5 +1,6 @@
 import { spawn } from 'child_process'
 import type { BrowserWindow } from 'electron'
+import { notify } from './activity'
 import { cleanEnv } from './env'
 import { getStore, saveStore } from './store'
 import type { Schedule } from '../shared/types'
@@ -37,7 +38,10 @@ export function runSchedule(win: BrowserWindow | null, id: string): void {
   let out = ''
   child.stdout.on('data', (d) => (out += d))
   child.stderr.on('data', (d) => (out += d))
-  child.on('close', (code) => patch({ lastOutput: `[exit ${code}]\n${out}`.slice(-20_000) }))
+  child.on('close', (code) => {
+    patch({ lastOutput: `[exit ${code}]\n${out}`.slice(-20_000) })
+    notify(sch.name, code === 0 ? 'Tâche planifiée terminée' : `La tâche planifiée a échoué (code ${code})`)
+  })
 }
 
 export function startScheduler(win: BrowserWindow): NodeJS.Timeout {

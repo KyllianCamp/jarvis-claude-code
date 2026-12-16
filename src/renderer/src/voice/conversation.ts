@@ -1,5 +1,5 @@
 import type { Terminal } from '@xterm/xterm'
-import type { VoiceEvent } from '../../../shared/types'
+import type { ClaudeEvent } from '../../../shared/types'
 import { readScreen, type Screen } from './screen'
 import { speakable } from './speakable'
 import { readVoicePrefs } from './prefs'
@@ -33,7 +33,7 @@ export class VoiceConversation {
 
   async start() {
     const keys = this.term.onKey(({ key }) => this.onUserKey(key))
-    this.off = [window.api.onVoiceEvent((id, e) => id === this.id && this.onEvent(e)), () => keys.dispose()]
+    this.off = [window.api.onClaudeEvent((id, e) => id === this.id && this.onEvent(e)), () => keys.dispose()]
     this.set('starting')
     const run = this.run
     await window.api.setVoiceActive(this.id, true)
@@ -74,7 +74,7 @@ export class VoiceConversation {
     this.set('paused', { note })
   }
 
-  private onEvent(e: VoiceEvent) {
+  private async onEvent(e: ClaudeEvent) {
     // Une tâche de fond qui se termine pendant que l'utilisateur parle ne doit pas lui couper la parole.
     const talking = this.phase === 'listening' || (this.phase === 'sending' && e.kind !== 'prompt')
     if (talking) return
@@ -84,6 +84,10 @@ export class VoiceConversation {
       this.set('thinking')
     } else if (e.kind === 'reply') this.say(speakable(e.text ?? ''), 'speaking')
     else if (e.kind === 'permission') {
+      // Demande réglée d'elle-même (la zone de saisie est restée affichée) : rien à annoncer.
+      const run = this.run
+      await sleep(800)
+      if (run !== this.run || readScreen(this.term)) return
       const question = e.tool === 'AskUserQuestion' ? speakable(e.text ?? '') : ''
       this.say(question ? `${question}\nRépondez à l'écran.` : 'J\'ai besoin de votre accord, à l\'écran.', 'waiting')
     } else this.pause(`Claude a rencontré une erreur${e.text ? ` : ${e.text}` : ''}`)

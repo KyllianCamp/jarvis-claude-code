@@ -49,11 +49,15 @@ export function useTheme(): [ThemePref, (t: ThemePref) => void, 'dark' | 'light'
 export function Settings({
   theme,
   onTheme,
+  notifications,
+  onNotifications,
   onImportAll,
   onClose
 }: {
   theme: ThemePref
   onTheme: (t: ThemePref) => void
+  notifications: boolean
+  onNotifications: (on: boolean) => void
   onImportAll: () => Promise<void>
   onClose: () => void
 }) {
@@ -97,6 +101,14 @@ export function Settings({
             ))}
           </div>
         </div>
+
+        <label className="setting">
+          <div>
+            <div className="setting-label">Notifications</div>
+            <div className="muted">Quand Claude a répondu ou attend votre accord dans une discussion que vous ne regardez pas.</div>
+          </div>
+          <input type="checkbox" checked={notifications} onChange={(e) => onNotifications(e.target.checked)} />
+        </label>
 
         <div className="setting">
           <div>

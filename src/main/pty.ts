@@ -6,6 +6,7 @@ import { cleanEnv } from './env'
 import { settingsFile } from './limits'
 import { sessionCwd, sessionTranscript } from './usage'
 import { ensureWorktree } from './worktrees'
+import { sessionEnded, sessionStarted } from './activity'
 
 const ptys = new Map<string, pty.IPty>()
 const starting = new Set<string>() // ouverture en cours (recréation d'un worktree)
@@ -43,7 +44,7 @@ export async function openSession(win: BrowserWindow, sessionId: string, cols: n
     cols,
     rows,
     cwd: sessionCwd(session, project),
-    env: cleanEnv({ ORBIT_SESSION: sessionId }) // identifie la discussion dans les hooks (conversation vocale)
+    env: cleanEnv({ ORBIT_SESSION: sessionId }) // identifie la discussion dans les hooks
   })
   ptys.set(sessionId, p)
 
@@ -58,9 +59,13 @@ export async function openSession(win: BrowserWindow, sessionId: string, cols: n
     if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send(channel, ...args)
   }
   send('pty:started', sessionId)
+  sessionStarted(sessionId)
   p.onData((d) => send('pty:data', sessionId, d))
   p.onExit(() => {
+    // Fermée puis rouverte aussitôt : un nouveau processus a déjà pris la place, ne pas l'effacer.
+    if (ptys.has(sessionId) && ptys.get(sessionId) !== p) return
     ptys.delete(sessionId)
+    sessionEnded(sessionId)
     send('pty:exit', sessionId)
   })
 }

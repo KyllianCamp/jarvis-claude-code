@@ -4,7 +4,9 @@ import { join } from 'path'
 import { loadStore, getStore, saveFromUi, saveStore } from './store'
 import { openSession, writePty, resizePty, closePty, killAll, runningPtys } from './pty'
 import { readLimits, setupStatusline } from './limits'
-import { listVoices, readDictation, setupVoice, setVoiceActive, speak, stopSpeaking, watchVoice } from './voice'
+import { listVoices, readDictation, speak, stopSpeaking } from './voice'
+import { setupHooks, setVoiceActive, watchHooks } from './hooks'
+import { activities, onClaudeEvent, reportScreen, setTalking, setViewed, startActivity } from './activity'
 import { searchSessions } from './search'
 import { importAll } from './import'
 import { listPlans, readPlan } from './plans'
@@ -89,9 +91,13 @@ app.whenReady().then(() => {
   // Packagée, l'icône vient du bundle (icon.icns) ; ce chemin ne sert qu'en développement.
   if (process.platform === 'darwin' && !app.isPackaged) app.dock?.setIcon(ICON)
   const problem = loadStore()
-  setupVoice()
+  setupHooks()
   setupStatusline()
-  watchVoice(() => win)
+  startActivity(() => win)
+  watchHooks((id, e) => {
+    onClaudeEvent(id, e)
+    win?.webContents.send('claude:event', id, e)
+  })
 
   ipcMain.handle('store:get', () => getStore())
   ipcMain.handle('store:save', (_e, s: Store) => saveFromUi(s))
@@ -108,7 +114,11 @@ app.whenReady().then(() => {
     // Une fenêtre masquée par une autre est ralentie : la dictée, qui simule une touche maintenue, se couperait.
     win?.webContents.setBackgroundThrottling(!on)
     setVoiceActive(id, on)
+    setTalking(id, on)
   })
+  ipcMain.handle('activity:get', () => activities())
+  ipcMain.on('activity:viewed', (_e, id: string | null) => setViewed(id))
+  ipcMain.on('activity:screen', (_e, id: string, busy: boolean) => reportScreen(id, busy))
   ipcMain.handle('voice:dictation', () => readDictation())
   ipcMain.handle('voice:list', () => listVoices())
   ipcMain.handle('voice:speak', (_e, text: string, voice: string, rate: number) => speak(text, voice, rate))

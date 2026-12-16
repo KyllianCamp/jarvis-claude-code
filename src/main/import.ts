@@ -62,7 +62,6 @@ async function importSessions(projectId: string): Promise<number> {
       projectId,
       // Renommage manuel > titre généré par Claude > premier message.
       title: m?.name ?? (t.custom || t.ai || t.first.slice(0, 80) || 'Conversation importée'),
-      status: m?.archived ? 'done' : 'todo',
       archived: m?.archived,
       started: true,
       createdAt: st.mtimeMs

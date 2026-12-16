@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Terminal as XTerm } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
+import { readScreen } from './voice/screen'
 
 // Couleurs du texte selon le thème de l'app ; le fond reste transparent (c'est la carte qui le donne).
 const THEMES = {
@@ -40,6 +41,18 @@ export function Terminal({ sessionId, active, theme, talking }: { sessionId: str
     const offExit = window.api.onPtyExit((id) => id === sessionId && term.write('\r\n[processus terminé]\r\n'))
     term.onData((d) => window.api.writePty(sessionId, d))
 
+    // Interruption (Échap, Ctrl+C) ou réponse à une autorisation : l'écran dit ce que fait Claude ensuite.
+    let checkTimer: ReturnType<typeof setTimeout> | undefined
+    const checkScreen = (delay: number) => {
+      clearTimeout(checkTimer)
+      checkTimer = setTimeout(() => {
+        const screen = readScreen(term)
+        if (screen) window.api.reportScreen(sessionId, screen.busy)
+      }, delay)
+    }
+    term.onKey(({ key }) => /^[\x1b\x03\r1-9yn]$/.test(key) && checkScreen(900))
+    const offEvent = window.api.onClaudeEvent((id, e) => id === sessionId && e.kind === 'permission' && checkScreen(1200))
+
     // Dictée /voice : Commande maintenue seule simule Espace maintenu (Claude Code détecte l'appui long
     // via la répétition de touche, et un terminal ne reçoit jamais une touche modificatrice seule).
     let holdTimer: ReturnType<typeof setTimeout> | undefined
@@ -75,6 +88,8 @@ export function Terminal({ sessionId, active, theme, talking }: { sessionId: str
     return () => {
       ro.disconnect()
       stopVoice()
+      clearTimeout(checkTimer)
+      offEvent()
       window.removeEventListener('blur', stopVoice)
       offData()
       offExit()

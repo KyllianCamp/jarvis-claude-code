@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react'
-import type { Session, WorktreeStatus } from '../../shared/types'
+import type { Activities, Session, WorktreeStatus } from '../../shared/types'
 import { worktreeSummary } from './Worktree'
 import { openTicket, ticketsOf } from './tickets'
 import { MicIcon } from './VoiceBar'
+import { ActivityDot, ActivityLabel, shownState } from './activity'
 
 // Bandeau de la discussion ouverte : titre modifiable, tickets Jira liés (plusieurs possibles).
 export function SessionHeader({
   session,
-  statusLabel,
   isOpen,
+  activities,
   worktreeStatus,
   onRevealWorktree,
   onRemoveWorktree,
@@ -21,8 +22,8 @@ export function SessionHeader({
   onRemoveTicket
 }: {
   session: Session
-  statusLabel: string
   isOpen: boolean
+  activities: Activities
   worktreeStatus?: WorktreeStatus
   onRevealWorktree: (path: string) => void
   onRemoveWorktree: () => void
@@ -120,15 +121,14 @@ export function SessionHeader({
       )}
       {isOpen ? (
         <button className="sh-open on" title="Fermer : arrête le processus Claude" onClick={onClose}>
-          <span className="open-dot" />
-          Ouverte
+          <ActivityDot state={shownState(session.id, activities)} />
+          <ActivityLabel state={shownState(session.id, activities)} />
         </button>
       ) : (
         <button className="sh-open" title="Relancer Claude sur cette discussion" onClick={onReopen}>
           Fermée · Rouvrir
         </button>
       )}
-      <span className="muted sh-status">{statusLabel}</span>
     </div>
   )
 }

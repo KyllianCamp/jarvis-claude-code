@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { STATUSES, type AgentGroup, type PlanInfo, type Project, type Schedule, type Session, type StatusId, type Store, type ProjectWorktree, type SearchHit, type Worktree, type WorktreeStatus } from '../../shared/types'
+import { useEffect, useRef, useState } from 'react'
+import { type Activities, type AgentGroup, type PlanInfo, type Project, type Schedule, type Session, type Store, type ProjectWorktree, type SearchHit, type Worktree, type WorktreeStatus } from '../../shared/types'
 import { Terminal, terminals } from './Terminal'
 import { VoiceBar } from './VoiceBar'
 import { VoiceConversation, type VoiceState } from './voice/conversation'
@@ -8,7 +8,7 @@ import { PlansList, PlanView } from './Plans'
 import { AgentFilesList, AgentFileView, confirmLeaveAgentFile } from './AgentFiles'
 import { ago } from './util'
 import { SessionHeader } from './SessionHeader'
-import { StatusFilter } from './StatusFilter'
+import { ActivityDot, ActivityLabel, needsYou, shownState } from './activity'
 import { keysIn, openTicket, ticketsOf } from './tickets'
 import { LimitsWidget } from './ActivityWidget'
 import { Settings, useTheme } from './Settings'
@@ -16,7 +16,6 @@ import { WorktreeBadge } from './Worktree'
 
 const uuid = () => crypto.randomUUID()
 const DEFAULT_TITLE = 'Nouvelle discussion'
-const stateOf = (s: Session) => STATUSES.find((x) => x.id === s.status) ?? STATUSES[0]
 
 export function App() {
   const [store, setStore] = useState<Store>({ projects: [], sessions: [], schedules: [] })
@@ -46,7 +45,7 @@ export function App() {
       return !c
     })
   const [view, setView] = useState<'sessions' | 'plans' | 'agents' | 'schedules'>('sessions')
-  const [filter, setFilter] = useState<string[]>([]) // vide = tous les états
+  const [activities, setActivities] = useState<Activities>({}) // ce que fait Claude dans les discussions ouvertes
   const [plans, setPlans] = useState<PlanInfo[]>([])
   const [planFile, setPlanFile] = useState<string | null>(null)
   const [agentGroups, setAgentGroups] = useState<AgentGroup[]>([])
@@ -83,6 +82,14 @@ export function App() {
     }
   }, [])
 
+  useEffect(() => {
+    window.api.getActivities().then(setActivities)
+    return window.api.onActivities(setActivities)
+  }, [])
+  useEffect(() => window.api.setViewed(view === 'sessions' ? activeId : null), [view, activeId])
+  // Clic sur une notification.
+  useEffect(() => window.api.onOpenSession((id) => revealRef.current(id)), [])
+
   // Conversation vocale : une seule à la fois, dans la discussion affichée (il n'y a qu'un micro).
   const voiceRef = useRef<{ id: string; conv: VoiceConversation } | null>(null)
   const [voiceId, setVoiceId] = useState<string | null>(null)
@@ -117,6 +124,7 @@ export function App() {
 
   // Dernier état du store, pour appliquer le résultat d'appels asynchrones sans écraser des changements récents.
   const storeRef = useRef(store)
+  const revealRef = useRef<(id: string) => void>(() => {})
   // Seul point d'écriture : la référence est à jour tout de suite, deux modifications rapprochées se cumulent.
   const commit = (next: Store) => {
     storeRef.current = next
@@ -244,7 +252,6 @@ export function App() {
       id,
       projectId,
       title: DEFAULT_TITLE,
-      status: 'in_progress',
       started: false,
       createdAt: Date.now(),
       ...(worktree && { worktree })
@@ -279,6 +286,14 @@ export function App() {
     setOpened((o) => (o.includes(id) ? o : [...o, id]))
     setActiveId(id)
   }
+
+  const revealSession = (id: string) => {
+    const s = storeRef.current.sessions.find((x) => x.id === id)
+    if (!s || !confirmLeaveAgentFile()) return
+    setProjectId(s.projectId)
+    openSession(id)
+  }
+  revealRef.current = revealSession
 
   // Fermer : arrête le processus Claude ; la discussion reste dans la liste et se rouvre d'un clic (--resume).
   const closeSession = (id: string) => {
@@ -335,10 +350,11 @@ export function App() {
         .sort((a, b) => lastActivity(b) - lastActivity(a))
     : []
   const sessions = (showArchived ? archivedAll : live)
-    .filter((s) => s.projectId === projectId && (filter.length === 0 || filter.includes(stateOf(s).id)))
+    .filter((s) => s.projectId === projectId)
     .filter((s) => !onlyOpen || running.has(s.id))
     .sort((a, b) => lastActivity(b) - lastActivity(a))
-  const countOf = (pid: string) => live.filter((s) => s.projectId === pid && s.status !== 'done').length
+  const countOf = (pid: string) => live.filter((s) => s.projectId === pid).length
+  const waitingOf = (pid: string) => live.filter((s) => s.projectId === pid && needsYou(s.id, activities)).length
   const openCountOf = (pid: string) => live.filter((s) => s.projectId === pid && running.has(s.id)).length
 
   const tabs = (
@@ -373,7 +389,12 @@ export function App() {
             }}
           >
             <span className="avatar">{p.name.slice(0, 2).toUpperCase()}</span>
-            {openCountOf(p.id) > 0 && <span className="rail-open" title={`${openCountOf(p.id)} discussion(s) ouverte(s)`} />}
+            {openCountOf(p.id) > 0 && (
+              <span
+                className={'rail-open' + (waitingOf(p.id) ? ' waiting' : '')}
+                title={waitingOf(p.id) ? `${waitingOf(p.id)} discussion(s) vous attendent` : `${openCountOf(p.id)} discussion(s) ouverte(s)`}
+              />
+            )}
           </div>
         ))}
         <button className="icon" title="Ajouter un projet" onClick={addProject}>+</button>
@@ -415,12 +436,12 @@ export function App() {
                   openSession(s.id)
                 }}
               >
-                <span className="dot" style={{ background: stateOf(s).color }} />
+                <ActivityDot state={shownState(s.id, activities)} />
                 <div className="result-text">
                   <div className="result-title">{s.title}</div>
                   <div className="muted">
                     {store.projects.find((p) => p.id === s.projectId)?.name}
-                    {running.has(s.id) && <span className="open-label"> · Ouverte</span>}
+                    {running.has(s.id) && <> · <ActivityLabel state={shownState(s.id, activities)} /></>}
                   </div>
                   {contentHits.has(s.id) && (
                     <div className="result-excerpt muted">
@@ -445,6 +466,9 @@ export function App() {
           >
             <span className="avatar">{p.name.slice(0, 2).toUpperCase()}</span>
             <span className="name">{p.name}</span>
+            {waitingOf(p.id) > 0 && (
+              <span className="badge waiting" title="Discussions où Claude vous attend">{waitingOf(p.id)}</span>
+            )}
             {openCountOf(p.id) > 0 && (
               <span className="open-count" title="Discussions ouvertes">
                 <span className="open-dot" />
@@ -481,9 +505,6 @@ export function App() {
             {view === 'sessions' && !project && <div className="empty">Ajoutez ou sélectionnez un projet</div>}
             {view === 'sessions' && project && (
               <>
-                <div className="toolbar">
-                  <StatusFilter value={filter} onChange={setFilter} />
-                </div>
                 <div className="toolbar">
                   <button
                     className={onlyOpen ? 'primary' : ''}
@@ -551,11 +572,11 @@ export function App() {
                     className={'item session' + (s.id === activeId ? ' selected' : '') + (s.archived ? ' archived' : '')}
                     onClick={() => openSession(s.id)}
                   >
-                    <span className="dot" style={{ background: stateOf(s).color }} />
+                    <ActivityDot state={shownState(s.id, activities)} />
                     <div className="title-wrap">
                     <span className="title">{s.title}</span>
                       <div className="ago">
-                        {running.has(s.id) && <span className="open-label" title="Processus Claude actif"><span className="open-dot" />Ouverte · </span>}
+                        {running.has(s.id) && <><ActivityLabel state={shownState(s.id, activities)} /> · </>}
                         {s.archived && s.archivedAt
                           ? `Supprimée dans ${Math.max(0, Math.ceil((s.archivedAt + 15 * 86400000 - now) / 86400000))} j`
                           : ago(lastActivity(s), now)}
@@ -577,19 +598,6 @@ export function App() {
                         ))}
                       </div>
                     </div>
-                    <select
-                      className="status"
-                      style={{ '--c': stateOf(s).color } as CSSProperties}
-                      value={s.status}
-                      onClick={(e) => e.stopPropagation()}
-                      onChange={(e) => patchSession(s.id, { status: e.target.value as StatusId })}
-                    >
-                      {STATUSES.map((st) => (
-                        <option key={st.id} value={st.id}>
-                          {st.label}
-                        </option>
-                      ))}
-                    </select>
                     {s.archived ? (
                       <>
                         <button
@@ -664,8 +672,8 @@ export function App() {
         {view === 'sessions' && activeId && store.sessions.find((x) => x.id === activeId) && (
           <SessionHeader
             session={store.sessions.find((x) => x.id === activeId)!}
-            statusLabel={stateOf(store.sessions.find((x) => x.id === activeId)!).label}
             isOpen={running.has(activeId)}
+            activities={activities}
             worktreeStatus={wtStatus[activeId]}
             onRevealWorktree={(path) => window.api.reveal(path)}
             onRemoveWorktree={() => confirm('Supprimer le dossier du worktree ? La branche est conservée et la discussion le recréera si vous la rouvrez.') && dropWorktree(activeId)}
@@ -695,7 +703,11 @@ export function App() {
       </main>
       <LimitsWidget />
       {showSettings && (
-        <Settings theme={themePref} onTheme={setThemePref} onImportAll={importAll} onClose={() => setShowSettings(false)} />
+        <Settings theme={themePref}
+          onTheme={setThemePref}
+          notifications={store.settings?.notifications !== false}
+          onNotifications={(on) => update({ settings: { ...store.settings, notifications: on } })}
+          onImportAll={importAll} onClose={() => setShowSettings(false)} />
       )}
     </div>
   )

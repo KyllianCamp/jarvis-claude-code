@@ -49,13 +49,12 @@ button.icon { width: 24px; height: 24px; padding: 0; border-radius: 7px; line-he
 .tabs { display: flex; gap: 2px; margin: 0 12px 12px; padding: 3px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; }
 .tabs button { flex: 1; border: 0; background: none; color: var(--muted); }
 .tabs .on { background: var(--sel); color: var(--text); box-shadow: 0 1px 4px var(--shadow); }
-.toolbar { display: flex; gap: 8px; padding: 0 12px 10px; } .toolbar select { flex: 1; }
+.toolbar { display: flex; gap: 8px; padding: 0 12px 10px; }
 
 .session { padding: 10px 12px; background: var(--panel); border: 1px solid var(--border); margin: 6px 12px; }
 .session.selected { border-color: #7c8cff66; background: var(--sel); }
 .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; box-shadow: 0 0 8px currentColor; }
 .session .title { flex: 1; min-width: 0; background: none; border: 0; padding: 0; font-weight: 500; box-shadow: none; }
-.session .status { border: 0; border-radius: 20px; padding: 2px 8px; font-size: 11px; font-weight: 600; appearance: none; cursor: pointer; }
 
 main { position: relative; overflow: hidden; background: var(--panel); }
 /* Une seule boîte : tout ce que xterm dessine à l'intérieur est transparent. */
@@ -88,11 +87,9 @@ aside.sessions { background: var(--panel); }
 
 /* Colonne des discussions : rien ne doit déborder horizontalement. */
 aside { overflow-x: hidden; }
-.toolbar select { min-width: 0; }
 .toolbar button { white-space: nowrap; }
 .session-list { grid-template-columns: minmax(0, 1fr); }
 .session-list .session { min-width: 0; }
-.session .status { field-sizing: content; flex: none; }
 
 .search { display: flex; gap: 6px; align-items: center; padding: 0 12px 8px; } .search input { flex: 1; min-width: 0; }
 .session .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
@@ -125,18 +122,11 @@ aside { overflow-x: hidden; }
 .markdown a { color: var(--accent); } .markdown ul, .markdown ol { padding-left: 22px; }
 
 
-.status-filter { position: relative; flex: 1; min-width: 0; }
-.status-filter-btn { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: left; }
-.status-filter-menu { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 20; display: grid; gap: 2px; padding: 6px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 20px var(--shadow-strong); }
-.status-filter-menu label { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
-.status-filter-menu label:hover { background: var(--sel); }
-.status-filter-clear { margin-top: 4px; border: 0; background: none; color: var(--muted); text-align: left; padding: 6px 8px; }
 .ticket-link { color: var(--accent); cursor: pointer; } .ticket-link:hover { text-decoration: underline; }
 .item .x.ticket { visibility: visible; color: var(--accent); } .item .x.ticket:hover { color: var(--text); }
 .session-header { position: absolute; top: 0; left: 0; right: 0; height: 42px; display: flex; align-items: center; gap: 8px; padding: 0 14px; -webkit-app-region: no-drag; z-index: 2; }
 .sh-title { flex: 1; min-width: 0; font-weight: 600; background: transparent; border-color: transparent; }
 .sh-title:hover { border-color: var(--border); }
-.sh-status { white-space: nowrap; }
 .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px; border: 1px solid var(--border); border-radius: 14px; white-space: nowrap; font-size: 12px; }
 .chip a { color: var(--accent); cursor: pointer; } .chip a:hover { text-decoration: underline; }
 .chip button { border: 0; background: none; padding: 0 4px; color: var(--muted); } .chip button:hover { color: #ef4444; }
@@ -168,8 +158,7 @@ aside { overflow-x: hidden; }
 .top-bar button { -webkit-app-region: no-drag; }
 .nav-toggle { flex: none; color: var(--muted); border-color: transparent; background: none; }
 .nav-toggle:hover { color: var(--text); }
-/* Barre d'outils sur deux lignes : filtre + « Nouvelle », puis les bascules. */
-.toolbar + .toolbar > button { flex: 1; }
+.toolbar > button { flex: 1; }
 
 /* Encart « Nouvelle discussion » en tête de liste, même gabarit qu'une discussion. */
 .session-list .session.new-session { justify-content: center; background: transparent; border: 1px dashed var(--line2); color: var(--muted); font-weight: 500; }
@@ -194,10 +183,7 @@ aside.projects.rail { display: flex; flex-direction: column; align-items: center
 .segmented button { border: 0; background: none; color: var(--muted); padding: 4px 10px; }
 .segmented button.on { background: var(--sel); color: var(--text); box-shadow: 0 1px 4px var(--shadow); }
 
-/* Badges d'état : couleur fournie via --c. */
-.session .status { color: var(--c); background: color-mix(in srgb, var(--c) 12%, transparent); }
 /* Thème clair : les couleurs vives pensées pour le fond sombre sont assombries pour rester lisibles. */
-:root[data-theme="light"] .session .status { color: color-mix(in srgb, var(--c) 62%, #000); background: color-mix(in srgb, var(--c) 14%, #fff); }
 :root[data-theme="light"] .dot { box-shadow: none; }
 :root[data-theme="light"] .open-dot { box-shadow: none; }
 :root[data-theme="light"] .term-card { background: #fbfbfd; border-color: var(--line); box-shadow: 0 4px 18px var(--shadow); }
@@ -274,3 +260,22 @@ main.talking .stop-btn { top: 100px; }
 /* Passage trouvé dans une discussion */
 .result-excerpt { margin-top: 3px; font-size: 11px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .result-excerpt mark { background: #7c8cff33; color: var(--text); border-radius: 3px; padding: 0 1px; }
+
+/* Activité de Claude dans une discussion */
+.act-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; --a: var(--line2); background: var(--a); }
+.act-dot.idle { --a: var(--ok); background: transparent; box-shadow: inset 0 0 0 1.5px var(--a); }
+.act-dot.working { --a: var(--accent); animation: pulse 1.2s infinite; }
+.act-dot.done { --a: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--a) 25%, transparent); }
+.act-dot.approval { --a: #f59e0b; box-shadow: 0 0 0 3px #f59e0b40; }
+.act-dot.error { --a: #ef4444; }
+.act-label { white-space: nowrap; color: var(--ok); }
+.act-label.working { color: var(--accent); }
+.act-label.done { font-weight: 600; }
+.act-label.approval { color: #f59e0b; font-weight: 600; }
+.act-label.error { color: #ef4444; font-weight: 600; }
+:root[data-theme="light"] .act-label.approval { color: #b45309; }
+.badge.waiting { background: #f59e0b2e; color: #f59e0b; }
+:root[data-theme="light"] .badge.waiting { color: #b45309; }
+.rail-open.waiting { background: #f59e0b; }
+.sh-open .act-dot { margin-right: 6px; }
+@media (prefers-reduced-motion: reduce) { .act-dot.working { animation: none; } }

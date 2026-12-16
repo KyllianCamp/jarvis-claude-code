@@ -1,13 +1,3 @@
-export const STATUSES = [
-  { id: 'todo', label: 'À faire', color: '#8b8f98' },
-  { id: 'in_progress', label: 'En cours', color: '#3b82f6' },
-  { id: 'code_review', label: 'Code review', color: '#a855f7' },
-  { id: 'blocked', label: 'Bloqué', color: '#ef4444' },
-  { id: 'done', label: 'Terminé', color: '#22c55e' }
-] as const
-
-export type StatusId = (typeof STATUSES)[number]['id']
-
 export interface Project {
   id: string
   name: string
@@ -41,7 +31,6 @@ export interface Session {
   projectId: string
   title: string
   autoTitled?: boolean // titre posé automatiquement depuis le contenu ; renommer à la main le désactive
-  status: StatusId
   started: boolean // true une fois lancée => reprise via --resume
   tickets?: string[] // tickets Jira liés (ex. ABC-123) ; absent = clés détectées dans le titre
   jiraKey?: string // ancien format (un seul ticket), lu comme repli
@@ -68,6 +57,7 @@ export interface Store {
   projects: Project[]
   sessions: Session[]
   schedules: Schedule[]
+  settings?: { notifications?: boolean } // absent = activées
 }
 
 export interface LimitWindow {
@@ -86,12 +76,16 @@ export interface PlanInfo {
   mtime: number
 }
 
-// Événement d'une discussion en conversation vocale, transmis par les hooks de Claude Code.
-export interface VoiceEvent {
+// Événement d'une discussion, transmis par les hooks de Claude Code.
+export interface ClaudeEvent {
   kind: 'prompt' | 'reply' | 'error' | 'permission' // message parti | réponse prête | échec | accord demandé à l'écran
   text?: string // réponse, erreur ou question posée
   tool?: string // outil concerné par la demande d'autorisation
 }
+
+// Ce que fait Claude dans une discussion ouverte.
+export type ActivityState = 'idle' | 'working' | 'done' | 'approval' | 'error'
+export type Activities = Record<string, { state: ActivityState; unread: boolean }> // par discussion ouverte
 
 // Discussion dont le contenu correspond à la recherche, avec le passage trouvé.
 export interface SearchHit {
