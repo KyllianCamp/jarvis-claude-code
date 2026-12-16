@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { Activities, AgentGroup, ClaudeEvent, Dictation, Limits, MenuAction, PlanInfo, ProjectWorktree, RepoChanges, SearchHit, Store, Worktree, WorktreeStatus } from '../shared/types'
+import type { Activities, AgentGroup, ClaudeEvent, Limits, MenuAction, PlanInfo, ProjectWorktree, RepoChanges, SearchHit, Store, Worktree, WorktreeStatus } from '../shared/types'
 
 const on = (channel: string, cb: (...a: any[]) => void) => {
   const h = (_e: unknown, ...a: any[]) => cb(...a)
@@ -39,11 +39,6 @@ const api = {
   listWorktrees: (projectId: string): Promise<ProjectWorktree[]> => ipcRenderer.invoke('worktree:list', projectId),
   reveal: (path: string): Promise<string> => ipcRenderer.invoke('shell:reveal', path),
   runSchedule: (id: string) => ipcRenderer.invoke('schedule:run', id),
-  setVoiceActive: (id: string, on: boolean): Promise<void> => ipcRenderer.invoke('voice:active', id, on),
-  getDictation: (): Promise<Dictation> => ipcRenderer.invoke('voice:dictation'),
-  listVoices: (): Promise<string[]> => ipcRenderer.invoke('voice:list'),
-  speak: (text: string, voice: string, rate: number): Promise<boolean> => ipcRenderer.invoke('voice:speak', text, voice, rate),
-  stopSpeaking: () => ipcRenderer.send('voice:stop'),
   onClaudeEvent: (cb: (id: string, e: ClaudeEvent) => void) => on('claude:event', cb),
   getActivities: (): Promise<Activities> => ipcRenderer.invoke('activity:get'),
   setViewed: (id: string | null) => ipcRenderer.send('activity:viewed', id),
@@ -53,7 +48,6 @@ const api = {
   onPtyData: (cb: (id: string, d: string) => void) => on('pty:data', cb),
   onPtyStarted: (cb: (id: string) => void) => on('pty:started', cb),
   onPtyExit: (cb: (id: string) => void) => on('pty:exit', cb),
-  onWindowHidden: (cb: () => void) => on('window:hidden', cb),
   onStoreChanged: (cb: () => void) => on('store:changed', cb)
 }
 

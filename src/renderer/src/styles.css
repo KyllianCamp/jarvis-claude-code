@@ -105,7 +105,7 @@ aside { overflow-x: hidden; }
 .widget-toggle { position: absolute; top: 8px; right: 12px; color: var(--muted); }
 .widget.collapsed { width: auto; display: flex; align-items: center; gap: 12px; padding: 6px 12px; border-radius: 20px; cursor: pointer; }
 
-.results { display: grid; gap: 2px; padding: 0 8px; }
+.results { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 0 8px; }
 .results-count { padding: 2px 8px 6px; }
 .result { display: flex; gap: 8px; align-items: center; padding: 7px 8px; border-radius: 10px; cursor: pointer; }
 .result:hover { background: var(--hover); } .result.selected { background: var(--sel); }
@@ -239,28 +239,6 @@ aside.sessions > .session-list::-webkit-scrollbar { display: none; }
 .other-wt .wt-branch { color: var(--accent); }
 .other-wt .wt-path { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Conversation vocale : la barre prend place au-dessus du terminal, qui se réduit d'autant. */
-.voice-bar { position: absolute; top: 42px; left: 14px; right: 14px; height: 42px; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 14px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; --v: var(--muted); }
-.voice-bar.listening { --v: var(--ok); border-color: #22c55e55; }
-.voice-bar.speaking, .voice-bar.thinking, .voice-bar.sending { --v: var(--accent); }
-.voice-bar.waiting { --v: var(--wait); border-color: color-mix(in srgb, var(--wait) 33%, transparent); }
-.voice-bar b { font-weight: 600; white-space: nowrap; }
-.voice-bar button { flex: none; padding: 3px 10px; font-size: 12px; }
-.voice-detail { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.voice-wave { display: inline-flex; align-items: center; gap: 2px; height: 16px; flex: none; }
-.voice-wave i { width: 3px; height: 4px; border-radius: 2px; background: var(--v); }
-.voice-bar.listening .voice-wave i, .voice-bar.speaking .voice-wave i { height: 14px; transform: scaleY(.3); animation: wave .9s ease-in-out infinite; }
-.voice-wave i:nth-child(2) { animation-delay: .15s !important; } .voice-wave i:nth-child(3) { animation-delay: .3s !important; } .voice-wave i:nth-child(4) { animation-delay: .45s !important; }
-.voice-bar.thinking .voice-wave, .voice-bar.sending .voice-wave, .voice-bar.starting .voice-wave { animation: pulse 1.2s infinite; }
-@keyframes wave { 50% { transform: scaleY(1); } }
-@media (prefers-reduced-motion: reduce) { .voice-wave, .voice-wave i { animation: none !important; } }
-main.talking .term-card { top: 92px; }
-main.talking .stop-btn { top: 100px; }
-.sh-talk { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-size: 12px; padding: 3px 10px; border-radius: 14px; color: var(--accent); border-color: color-mix(in srgb, var(--accent) 33%, transparent); }
-.sh-talk.on { color: #ef4444; border-color: #ef444455; }
-.voice-setting { display: grid; gap: 6px; flex: none; width: 210px; }
-.voice-setting select { width: 100%; min-width: 0; }
-.voice-rate { display: flex; align-items: center; gap: 8px; } .voice-rate input { flex: 1; min-width: 0; padding: 0; }
 
 /* Passage trouvé dans une discussion */
 .result-excerpt { margin-top: 3px; font-size: 11px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
@@ -317,6 +295,3 @@ select.new-alt { appearance: none; width: 52px; text-align: center; cursor: poin
 .pr-actions button { align-self: flex-end; }
 .pr-warning { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--wait) 13%, transparent); }
 .pr-error { margin: 0; padding: 8px 12px; white-space: pre-wrap; overflow-wrap: anywhere; color: #ef4444; font-size: 11.5px; max-height: 160px; overflow: auto; }
-/* Les textes longs se coupent dans la colonne au lieu de l'élargir. */
-.result-text { flex: 1; min-width: 0; }
-.result-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

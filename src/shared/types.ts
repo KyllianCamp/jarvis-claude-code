@@ -83,7 +83,6 @@ export interface PlanInfo {
 export interface ClaudeEvent {
   kind: 'prompt' | 'reply' | 'error' | 'permission' // message parti | réponse prête | échec | accord demandé à l'écran
   text?: string // réponse, erreur ou question posée
-  tool?: string // outil concerné par la demande d'autorisation
 }
 
 // Ce que fait Claude dans une discussion ouverte.
@@ -120,12 +119,6 @@ export interface RepoChanges {
 
 // Commandes du menu de l'application, exécutées par l'interface.
 export type MenuAction = 'new' | 'search' | 'settings' | 'next' | 'previous' | 'waiting' | 'changes' | 'close' | 'nav'
-
-// Réglage de la dictée /voice de Claude Code.
-export interface Dictation {
-  enabled: boolean
-  mode: 'hold' | 'tap' // maintenir Espace | appuyer une fois pour démarrer, une fois pour arrêter
-}
 
 export interface AgentFile {
   path: string // chemin absolu

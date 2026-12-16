@@ -6,7 +6,6 @@ import { getStore } from './store'
 const states = new Map<string, ActivityState>()
 const unread = new Set<string>()
 let viewed: string | null = null // discussion affichée dans Jarvis
-let talking: string | null = null // conversation vocale : Jarvis parle déjà, pas de notification en plus
 let getWin: () => BrowserWindow | null = () => null
 
 const isLooking = (id: string) => viewed === id && !!getWin()?.isVisible() && !!getWin()?.isFocused()
@@ -34,11 +33,6 @@ export function startActivity(win: () => BrowserWindow | null) {
 export function setViewed(id: string | null) {
   viewed = id
   if (id && isLooking(id) && unread.delete(id)) publish()
-}
-
-export const setTalking = (id: string, on: boolean) => {
-  if (on) talking = id
-  else if (talking === id) talking = null
 }
 
 // Claude vient d'être lancé, ou s'est arrêté.
@@ -81,7 +75,7 @@ const plain = (md: string) => md.replace(/```[\s\S]*?(```|$)/g, ' ').replace(/[*
 export function onClaudeEvent(id: string, e: ClaudeEvent) {
   if (!states.has(id)) return // discussion fermée entre-temps
   const alert = (body: string) => {
-    if (isLooking(id) || talking === id) return
+    if (isLooking(id)) return
     const title = getStore().sessions.find((s) => s.id === id)?.title ?? 'Jarvis'
     notify(title, body, () => getWin()?.webContents.send('session:open', id))
   }

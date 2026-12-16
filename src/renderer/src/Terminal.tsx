@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Terminal as XTerm } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
-import { readScreen } from './voice/screen'
+import { readScreen } from './screen'
 
 // Couleurs du texte selon le thème de l'app ; le fond reste transparent (c'est la carte qui le donne).
 const THEMES = {
@@ -9,13 +9,10 @@ const THEMES = {
   light: { background: 'rgba(0,0,0,0)', foreground: '#2e2417', cursor: '#8f5600', selectionBackground: '#f2a71b4d' }
 }
 
-// Terminaux affichés, par discussion : la conversation vocale lit leur écran.
+// Terminaux affichés, par discussion, pour leur rendre le clavier.
 export const terminals = new Map<string, XTerm>()
 
-export function Terminal({ sessionId, active, theme, talking }: { sessionId: string; active: boolean; theme: 'dark' | 'light'; talking: boolean }) {
-  // En conversation vocale, Jarvis pilote déjà la dictée : Commande maintenue ne doit pas s'en mêler.
-  const talkingRef = useRef(talking)
-  talkingRef.current = talking
+export function Terminal({ sessionId, active, theme }: { sessionId: string; active: boolean; theme: 'dark' | 'light' }) {
   const el = useRef<HTMLDivElement>(null)
   const fit = useRef<FitAddon>()
   const xterm = useRef<XTerm>()
@@ -69,7 +66,7 @@ export function Terminal({ sessionId, active, theme, talking }: { sessionId: str
         return true
       }
       if (e.type === 'keyup') stopVoice()
-      else if (e.type === 'keydown' && !e.repeat && !holdTimer && !repeat && !talkingRef.current) {
+      else if (e.type === 'keydown' && !e.repeat && !holdTimer && !repeat) {
         holdTimer = setTimeout(() => {
           holdTimer = undefined
           repeat = setInterval(() => window.api.writePty(sessionId, ' '), 40)

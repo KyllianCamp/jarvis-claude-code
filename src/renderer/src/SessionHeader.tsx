@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import type { Activities, Session, WorktreeStatus } from '../../shared/types'
 import { worktreeSummary } from './Worktree'
 import { openTicket, ticketsOf } from './tickets'
-import { MicIcon } from './VoiceBar'
 import { ActivityDot, ActivityLabel, shownState } from './activity'
 
 // Bandeau de la discussion ouverte : titre modifiable, tickets Jira liés (plusieurs possibles).
@@ -15,8 +14,6 @@ export function SessionHeader({
   onRemoveWorktree,
   changesShown,
   onChanges,
-  talking,
-  onTalk,
   onClose,
   onReopen,
   onTitle,
@@ -31,8 +28,6 @@ export function SessionHeader({
   onRemoveWorktree: () => void
   changesShown: boolean
   onChanges: () => void
-  talking: boolean // conversation vocale en cours
-  onTalk: () => void
   onClose: () => void
   onReopen: () => void
   onTitle: (title: string) => void
@@ -116,16 +111,6 @@ export function SessionHeader({
       <button className={'sh-changes' + (changesShown ? ' on' : '')} title="Voir les fichiers modifiés et créer la pull request (⌘D)" onClick={onChanges}>
         Modifications
       </button>
-      {isOpen && (
-        <button
-          className={'sh-talk' + (talking ? ' on' : '')}
-          title={talking ? 'Terminer la conversation vocale' : 'Parler avec Claude : vous dictez, il répond à voix haute'}
-          onClick={onTalk}
-        >
-          <MicIcon />
-          {talking ? 'Terminer' : 'Parler'}
-        </button>
-      )}
       {isOpen ? (
         <button className="sh-open on" title="Fermer : arrête le processus Claude" onClick={onClose}>
           <ActivityDot state={shownState(session.id, activities)} />

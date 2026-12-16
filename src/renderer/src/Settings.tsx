@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { readVoicePrefs, saveVoicePrefs, type VoicePrefs } from './voice/prefs'
 
 export type ThemePref = 'system' | 'dark' | 'light'
 
@@ -62,17 +61,6 @@ export function Settings({
   onClose: () => void
 }) {
   const [importing, setImporting] = useState(false)
-  const [voices, setVoices] = useState<string[]>([])
-  const [voice, setVoice] = useState<VoicePrefs>(readVoicePrefs)
-  const changeVoice = (patch: Partial<VoicePrefs>) => {
-    const next = { ...voice, ...patch }
-    setVoice(next)
-    saveVoicePrefs(next)
-  }
-
-  useEffect(() => {
-    window.api.listVoices().then(setVoices)
-  }, [])
 
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
@@ -109,37 +97,6 @@ export function Settings({
           </div>
           <input type="checkbox" checked={notifications} onChange={(e) => onNotifications(e.target.checked)} />
         </label>
-
-        <div className="setting">
-          <div>
-            <div className="setting-label">Voix de Claude</div>
-            <div className="muted">
-              Lit les réponses pendant une conversation vocale. D'autres voix, plus naturelles, se téléchargent dans Réglages Système › Accessibilité.
-            </div>
-          </div>
-          <div className="voice-setting">
-            <select value={voice.voice} onChange={(e) => changeVoice({ voice: e.target.value })}>
-              <option value="">Voix du système</option>
-              {voices.map((v) => (
-                <option key={v} value={v}>
-                  {v}
-                </option>
-              ))}
-            </select>
-            <div className="voice-rate">
-              <input
-                type="range"
-                min={140}
-                max={280}
-                step={10}
-                title="Vitesse de lecture"
-                value={voice.rate}
-                onChange={(e) => changeVoice({ rate: Number(e.target.value) })}
-              />
-              <button onClick={() => window.api.speak('Bonjour, voici la voix qui lira mes réponses.', voice.voice, voice.rate)}>Écouter</button>
-            </div>
-          </div>
-        </div>
 
         <div className="setting">
           <div>

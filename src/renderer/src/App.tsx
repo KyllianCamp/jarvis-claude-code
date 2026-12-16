@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { type Activities, type AgentGroup, type MenuAction, type PlanInfo, type Project, type Schedule, type Session, type Store, type ProjectWorktree, type SearchHit, type Worktree, type WorktreeStatus } from '../../shared/types'
 import { Terminal, terminals } from './Terminal'
-import { VoiceBar } from './VoiceBar'
-import { VoiceConversation, type VoiceState } from './voice/conversation'
 import { Schedules } from './Schedules'
 import { PlansList, PlanView } from './Plans'
 import { AgentFilesList, AgentFileView, confirmLeaveAgentFile } from './AgentFiles'
@@ -91,38 +89,6 @@ export function App() {
   useEffect(() => window.api.setViewed(view === 'sessions' ? activeId : null), [view, activeId])
   // Clic sur une notification.
   useEffect(() => window.api.onOpenSession((id) => revealRef.current(id)), [])
-
-  // Conversation vocale : une seule à la fois, dans la discussion affichée (il n'y a qu'un micro).
-  const voiceRef = useRef<{ id: string; conv: VoiceConversation } | null>(null)
-  const [voiceId, setVoiceId] = useState<string | null>(null)
-  const [voiceState, setVoiceState] = useState<VoiceState>({ phase: 'starting' })
-  const stopTalking = () => {
-    voiceRef.current?.conv.stop()
-    voiceRef.current = null
-    setVoiceId(null)
-  }
-  const toggleTalk = (id: string) => {
-    const same = voiceRef.current?.id === id
-    stopTalking()
-    const term = terminals.get(id)
-    if (same || !term) return
-    const conv = new VoiceConversation(id, term, setVoiceState)
-    voiceRef.current = { id, conv }
-    setVoiceId(id)
-    conv.start()
-    term.focus()
-  }
-  // Le micro ne reste jamais ouvert sur une discussion masquée ou fermée.
-  useEffect(() => {
-    if (voiceId && (voiceId !== activeId || view !== 'sessions' || !running.has(voiceId))) stopTalking()
-  }, [voiceId, activeId, view, running])
-  useEffect(() => {
-    const off = window.api.onWindowHidden(stopTalking)
-    return () => {
-      off()
-      stopTalking()
-    }
-  }, [])
 
   // Dernier état du store, pour appliquer le résultat d'appels asynchrones sans écraser des changements récents.
   const storeRef = useRef(store)
@@ -712,7 +678,7 @@ export function App() {
         </>
       </aside>
 
-      <main className={voiceId ? 'talking' : ''}>
+      <main>
         {view === 'plans' && <PlanView file={planFile} />}
         {view === 'agents' && <AgentFileView path={agentFile} />}
         {view === 'schedules' && (
@@ -724,7 +690,7 @@ export function App() {
           />
         )}
         {opened.map((id) => (
-          <Terminal key={`${id}:${gen[id] ?? 0}`} sessionId={id} theme={theme} active={view === 'sessions' && id === activeId} talking={id === voiceId} />
+          <Terminal key={`${id}:${gen[id] ?? 0}`} sessionId={id} theme={theme} active={view === 'sessions' && id === activeId} />
         ))}
         {view === 'sessions' && activeId && store.sessions.find((x) => x.id === activeId) && (
           <SessionHeader
@@ -736,8 +702,6 @@ export function App() {
             onRemoveWorktree={() => confirm('Supprimer le dossier du worktree ? La branche est conservée et la discussion le recréera si vous la rouvrez.') && dropWorktree(activeId)}
             changesShown={changesId === activeId}
             onChanges={() => setChangesId(changesId === activeId ? null : activeId)}
-            talking={voiceId === activeId}
-            onTalk={() => toggleTalk(activeId)}
             onClose={() => closeSession(activeId)}
             onReopen={() => openSession(activeId)}
             onTitle={(title) => patchSession(activeId, { title, autoTitled: false })}
@@ -759,10 +723,6 @@ export function App() {
             }}
           />
         )}
-        {voiceId && <VoiceBar state={voiceState} onAction={() => {
-              voiceRef.current?.conv.action()
-              terminals.get(voiceId)?.focus()
-            }} />}
         {view === 'sessions' && activeId && running.has(activeId) && (
           // Dans le coin de l'encart du terminal.
           <button className="stop-btn" title="Arrêter la discussion (ferme le processus Claude)" onClick={() => closeSession(activeId)}>

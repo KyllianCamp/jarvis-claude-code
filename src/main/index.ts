@@ -4,9 +4,8 @@ import { join } from 'path'
 import { loadStore, getStore, saveFromUi, saveStore } from './store'
 import { openSession, writePty, resizePty, closePty, killAll, runningPtys } from './pty'
 import { readLimits, setupStatusline } from './limits'
-import { listVoices, readDictation, speak, stopSpeaking } from './voice'
-import { setupHooks, setVoiceActive, watchHooks } from './hooks'
-import { activities, onClaudeEvent, reportScreen, setTalking, setViewed, startActivity } from './activity'
+import { setupHooks, watchHooks } from './hooks'
+import { activities, onClaudeEvent, reportScreen, setViewed, startActivity } from './activity'
 import { searchSessions } from './search'
 import { importAll } from './import'
 import { listPlans, readPlan } from './plans'
@@ -75,7 +74,6 @@ function createWindow() {
   win.on('close', (e) => {
     if (quitting || process.platform !== 'darwin') return
     e.preventDefault()
-    win?.webContents.send('window:hidden')
     // Masquer une fenêtre en plein écran laisserait un écran noir.
     if (win?.isFullScreen()) {
       win.once('leave-full-screen', () => win?.hide())
@@ -84,7 +82,6 @@ function createWindow() {
   })
   win.on('closed', () => {
     killAll()
-    stopSpeaking()
     win = null
   })
 }
@@ -113,19 +110,9 @@ app.whenReady().then(() => {
   ipcMain.on('pty:resize', (_e, id: string, c: number, r: number) => resizePty(id, c, r))
   ipcMain.on('pty:close', (_e, id: string) => closePty(id))
   ipcMain.handle('pty:running', () => runningPtys())
-  ipcMain.handle('voice:active', (_e, id: string, on: boolean) => {
-    // Une fenêtre masquée par une autre est ralentie : la dictée, qui simule une touche maintenue, se couperait.
-    win?.webContents.setBackgroundThrottling(!on)
-    setVoiceActive(id, on)
-    setTalking(id, on)
-  })
   ipcMain.handle('activity:get', () => activities())
   ipcMain.on('activity:viewed', (_e, id: string | null) => setViewed(id))
   ipcMain.on('activity:screen', (_e, id: string, busy: boolean) => reportScreen(id, busy))
-  ipcMain.handle('voice:dictation', () => readDictation())
-  ipcMain.handle('voice:list', () => listVoices())
-  ipcMain.handle('voice:speak', (_e, text: string, voice: string, rate: number) => speak(text, voice, rate))
-  ipcMain.on('voice:stop', () => stopSpeaking())
   ipcMain.handle('sessions:importAll', () => importAll())
   ipcMain.handle('sessions:search', (_e, q: string) => searchSessions(q))
   // Dernière activité de chaque discussion = horodatage de son dernier message.
@@ -191,6 +178,5 @@ app.on('before-quit', (e) => {
   }
   quitting = true
   killAll()
-  stopSpeaking()
 })
 app.on('window-all-closed', () => process.platform !== 'darwin' && app.quit())
