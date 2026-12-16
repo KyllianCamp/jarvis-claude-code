@@ -105,7 +105,11 @@ app.whenReady().then(() => {
   ipcMain.on('pty:resize', (_e, id: string, c: number, r: number) => resizePty(id, c, r))
   ipcMain.on('pty:close', (_e, id: string) => closePty(id))
   ipcMain.handle('pty:running', () => runningPtys())
-  ipcMain.handle('voice:active', (_e, id: string, on: boolean) => setVoiceActive(id, on))
+  ipcMain.handle('voice:active', (_e, id: string, on: boolean) => {
+    // Une fenêtre masquée par une autre est ralentie : la dictée, qui simule une touche maintenue, se couperait.
+    win?.webContents.setBackgroundThrottling(!on)
+    setVoiceActive(id, on)
+  })
   ipcMain.handle('voice:dictation', () => readDictation())
   ipcMain.handle('voice:list', () => listVoices())
   ipcMain.handle('voice:speak', (_e, text: string, voice: string, rate: number) => speak(text, voice, rate))
