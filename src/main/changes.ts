@@ -1,11 +1,11 @@
 import { execFile } from 'child_process'
-import { existsSync } from 'fs'
 import { basename } from 'path'
 import { promisify } from 'util'
 import type { FileChange, RepoChanges } from '../shared/types'
 import { cleanEnv } from './env'
 import { getStore } from './store'
-import { sessionCwd } from './usage'
+import { touchedBy, type Target } from './touched'
+import { eachLimited } from './transcripts'
 import { gitRepos } from './worktrees'
 
 const run = promisify(execFile)
@@ -16,23 +16,32 @@ const git = async (cwd: string, ...args: string[]) =>
 const line = async (cwd: string, ...args: string[]) => (await git(cwd, ...args)).trim()
 const attempt = (p: Promise<string>) => p.catch(() => '')
 
-// Dépôts concernés par une discussion : son worktree, sinon le projet, sinon les dépôts que contient son dossier.
-async function reposOf(sessionId: string): Promise<{ paths: string[]; wtBase?: string; wtRepo?: string }> {
+// Branches affichées en dernier pour chaque discussion : l'interface ne peut désigner que l'une d'elles.
+const shown = new Map<string, Map<string, Target>>()
+
+// `all` : tout le dossier du projet, plutôt que ce que la discussion a modifié.
+async function targetsFor(sessionId: string, all: boolean): Promise<Target[]> {
   const { sessions, projects } = getStore()
   const session = sessions.find((s) => s.id === sessionId)
   const project = session && projects.find((p) => p.id === session.projectId)
-  if (!session || !project) return { paths: [] }
-  const cwd = sessionCwd(session, project)
-  if (session.worktree) return existsSync(cwd) ? { paths: [cwd], wtBase: session.worktree.base, wtRepo: session.worktree.repo ?? project.path } : { paths: [] }
-  return { paths: await gitRepos(cwd) }
+  if (!session || !project) return []
+  if (!all) return touchedBy(session, project)
+  const paths = await gitRepos(project.path)
+  return Promise.all(
+    paths.map(async (path) => ({ id: path, path, name: basename(path), branch: await line(path, 'rev-parse', '--abbrev-ref', 'HEAD'), live: true, at: 0 }))
+  )
 }
 
-// Seuls les dépôts de la discussion sont acceptés : le chemin vient de l'interface.
-async function checkedRepo(sessionId: string, path: string) {
-  const r = await reposOf(sessionId)
-  if (!r.paths.includes(path)) throw new Error('Dépôt inconnu pour cette discussion')
-  return r
+async function checkedTarget(sessionId: string, id: string): Promise<Target> {
+  const t = shown.get(sessionId)?.get(id)
+  if (!t) throw new Error('Dépôt inconnu pour cette discussion')
+  if (t.live && (await line(t.path, 'rev-parse', '--abbrev-ref', 'HEAD')) !== t.branch) throw new Error(`« ${t.name} » a changé de branche : actualisez.`)
+  return t
 }
+
+// Ce que l'on compare : la branche seule si elle n'est active nulle part, sinon le dossier avec ses fichiers non commités.
+const tip = (t: Target) => (t.live ? 'HEAD' : `refs/heads/${t.branch}`)
+const compared = (t: Target, from: string) => (t.live ? [from] : [from, tip(t)])
 
 // Adresse web du dépôt d'après celle de « origin » (ssh, https ou git@hôte:chemin), sans identifiants ni port ssh.
 export function webUrl(remote: string): string | undefined {
@@ -70,17 +79,18 @@ export function pullRequestUrl(web: string, base: string, branch: string, title:
 }
 
 // Point de départ de la comparaison : le dernier commit commun avec la branche de base.
-async function startPoint(path: string, base: string): Promise<string> {
+async function startPoint(t: Target, base: string): Promise<string> {
+  const { path } = t
   for (const ref of [`refs/remotes/origin/${base}`, `refs/heads/${base}`]) {
-    const commit = await attempt(line(path, 'merge-base', ref, 'HEAD'))
+    const commit = await attempt(line(path, 'merge-base', ref, tip(t)))
     if (commit) return commit
   }
-  return line(path, 'rev-parse', 'HEAD')
+  return line(path, 'rev-parse', tip(t))
 }
 
-async function changesOf(path: string, name: string, wantedBase?: string): Promise<RepoChanges> {
-  const [branch, remotes, locals, originHead, remote] = await Promise.all([
-    line(path, 'rev-parse', '--abbrev-ref', 'HEAD'),
+async function changesOf(t: Target, chosenBase?: string): Promise<RepoChanges> {
+  const { path, branch } = t
+  const [remotes, locals, originHead, remote] = await Promise.all([
     attempt(line(path, 'for-each-ref', '--format=%(refname:lstrip=3)', 'refs/remotes/origin')),
     attempt(line(path, 'for-each-ref', '--format=%(refname:lstrip=2)', 'refs/heads')),
     attempt(line(path, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD')),
@@ -89,16 +99,17 @@ async function changesOf(path: string, name: string, wantedBase?: string): Promi
   const lines = (s: string) => s.split('\n').filter((x) => x && x !== 'HEAD')
   const remoteBranches = lines(remotes)
   const bases = remoteBranches.length ? remoteBranches : lines(locals)
+  const wanted = chosenBase ?? t.base
   const base =
-    [wantedBase, originHead.replace(/^origin\//, ''), 'development', 'main', 'master'].find((b) => b && bases.includes(b)) ?? branch
-  const from = await startPoint(path, base)
+    wanted === branch ? branch : [wanted, originHead.replace(/^origin\//, ''), 'development', 'main', 'master'].find((b) => b && bases.includes(b)) ?? branch
+  const from = await startPoint(t, base)
 
   const [stat, names, untracked, dirty, log] = await Promise.all([
-    git(path, 'diff', '--numstat', '--no-renames', '-z', from),
-    git(path, 'diff', '--name-status', '--no-renames', '-z', from),
-    git(path, 'ls-files', '--others', '--exclude-standard', '-z'),
-    git(path, 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=all'),
-    line(path, 'log', '--reverse', '--format=%s', '-n', '50', `${from}..HEAD`)
+    git(path, 'diff', '--numstat', '--no-renames', '-z', ...compared(t, from)),
+    git(path, 'diff', '--name-status', '--no-renames', '-z', ...compared(t, from)),
+    t.live ? git(path, 'ls-files', '--others', '--exclude-standard', '-z') : '',
+    !t.live ? '' : git(path, 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=all'),
+    line(path, 'log', '--reverse', '--format=%s', '-n', '50', `${from}..${tip(t)}`)
   ])
   const counts = new Map<string, [string, string]>()
   for (const l of stat.split('\0').filter(Boolean)) {
@@ -120,8 +131,10 @@ async function changesOf(path: string, name: string, wantedBase?: string): Promi
   for (const p of untracked.split('\0').filter(Boolean)) files.push({ path: p, kind: 'untracked', added: 0, removed: 0 })
   files.sort((a, b) => a.path.localeCompare(b.path))
   return {
+    id: t.id,
     path,
-    name,
+    name: t.name,
+    live: t.live,
     branch,
     base,
     bases,
@@ -133,18 +146,22 @@ async function changesOf(path: string, name: string, wantedBase?: string): Promi
 }
 
 // `bases` : branche de comparaison choisie, par dépôt.
-export async function listChanges(sessionId: string, bases: Record<string, string> = {}): Promise<RepoChanges[]> {
-  const { paths, wtBase, wtRepo } = await reposOf(sessionId)
-  const all = await Promise.all(paths.map((p) => changesOf(p, basename(wtRepo ?? p), bases[p] ?? wtBase)))
-  // Un dossier de plusieurs dépôts n'affiche que ceux qui ont changé.
-  return all.length > 1 ? all.filter((r) => r.files.length || r.commits.length || bases[r.path]) : all
+export async function listChanges(sessionId: string, bases: Record<string, string> = {}, all = false): Promise<RepoChanges[]> {
+  const targets = await targetsFor(sessionId, all)
+  shown.set(sessionId, new Map(targets.map((t) => [t.id, t])))
+  const found = new Map<string, RepoChanges>()
+  await eachLimited(targets, async (t) => void found.set(t.id, await changesOf(t, bases[t.id])), 8)
+  const list = targets.map((t) => found.get(t.id)!)
+  // Une branche déjà fusionnée, ou un dépôt sans changement, n'a rien à montrer.
+  return list.length > 1 ? list.filter((r) => r.files.length || r.commits.length || bases[r.id]) : list
 }
 
-export async function fileDiff(sessionId: string, path: string, base: string, file: string): Promise<string> {
-  await checkedRepo(sessionId, path)
+export async function fileDiff(sessionId: string, id: string, base: string, file: string): Promise<string> {
+  const t = await checkedTarget(sessionId, id)
+  const { path } = t
   const opts = ['diff', '--no-ext-diff', '--no-color', '--no-renames']
-  const tracked = await attempt(git(path, ...opts, await startPoint(path, base), '--', `:(literal)${file}`))
-  if (tracked) return tracked.slice(0, MAX_DIFF)
+  const tracked = await attempt(git(path, ...opts, ...compared(t, await startPoint(t, base)), '--', `:(literal)${file}`))
+  if (tracked || !t.live) return tracked.slice(0, MAX_DIFF)
   const untracked = (await git(path, 'ls-files', '--others', '--exclude-standard', '-z', '--', `:(literal)${file}`)).split('\0')
   if (!untracked.includes(file)) return ''
   // Fichier nouveau : comparé à un fichier vide. git répond par le code 1 quand il y a des différences.
@@ -153,9 +170,8 @@ export async function fileDiff(sessionId: string, path: string, base: string, fi
 }
 
 // Pousse la branche puis renvoie la page de création : la pull request elle-même est validée par l'utilisateur sur le site.
-export async function pushForPullRequest(sessionId: string, path: string, base: string, title: string, body: string): Promise<string> {
-  await checkedRepo(sessionId, path)
-  const branch = await line(path, 'rev-parse', '--abbrev-ref', 'HEAD')
+export async function pushForPullRequest(sessionId: string, id: string, base: string, title: string, body: string): Promise<string> {
+  const { path, branch } = await checkedTarget(sessionId, id)
   if (branch === 'HEAD') throw new Error("Aucune branche n'est active dans ce dépôt")
   if (branch === base) throw new Error('La branche de départ et la branche de destination sont les mêmes')
   const web = webUrl(await attempt(line(path, 'remote', 'get-url', 'origin')))
@@ -164,7 +180,7 @@ export async function pushForPullRequest(sessionId: string, path: string, base: 
     // Shell de connexion : les hooks du dépôt (pre-push) ont besoin du PATH de l'utilisateur.
     await run(
       process.env.SHELL || '/bin/zsh',
-      ['-l', '-c', 'exec git -C "$1" push -u origin "HEAD:refs/heads/$2"', 'jarvis', path, branch],
+      ['-l', '-c', 'exec git -C "$1" push -u origin "$2"', 'jarvis', path, `refs/heads/${branch}:refs/heads/${branch}`],
       { timeout: 10 * 60_000, maxBuffer: 16 << 20, env: cleanEnv({ GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: 'ssh -o BatchMode=yes' }) }
     )
   } catch (e: any) {

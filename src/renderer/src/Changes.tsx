@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FileChange, RepoChanges, Session } from '../../shared/types'
+import { Segmented } from './motion'
 import { ticketsOf } from './tickets'
 
 const MAX_LINES = 4000
+const MAX_UNFOLDED = 3 // au-delà, seule la branche la plus récente est dépliée
+const SCOPES = [['session', 'Cette discussion'], ['all', 'Tout le dossier']] as const
 const KIND: Record<FileChange['kind'], [string, string]> = {
   added: ['A', 'Ajouté'],
   modified: ['M', 'Modifié'],
@@ -54,7 +57,7 @@ function PullRequest({ session, repo, canAsk, onAskCommit, onDone }: {
     setBusy(true)
     setError('')
     try {
-      window.open(await window.api.pushForPullRequest(session.id, repo.path, repo.base, title.trim(), body))
+      window.open(await window.api.pushForPullRequest(session.id, repo.id, repo.base, title.trim(), body))
       onDone()
     } catch (e) {
       setError(message(e))
@@ -101,6 +104,8 @@ export function Changes({ session, isOpen, onClose }: { session: Session; isOpen
   const [diff, setDiff] = useState<string | null>(null)
   const [prFor, setPrFor] = useState<string | null>(null)
   const [stamp, setStamp] = useState(0) // incrémenté pour actualiser
+  const [scope, setScope] = useState<'session' | 'all'>('session')
+  const [folds, setFolds] = useState<Record<string, boolean>>({}) // sections ouvertes ou fermées à la main
   const root = useRef<HTMLDivElement>(null)
 
   useEffect(() => root.current?.focus(), [])
@@ -108,15 +113,15 @@ export function Changes({ session, isOpen, onClose }: { session: Session; isOpen
   useEffect(() => window.api.onClaudeEvent((id, e) => id === session.id && e.kind === 'reply' && setStamp((n) => n + 1)), [session.id])
   useEffect(() => {
     let stale = false
-    window.api.listChanges(session.id, bases).then(
+    window.api.listChanges(session.id, bases, scope === 'all').then(
       (r) => {
         if (stale) return
         setRepos(r)
         setError('')
         setSel((cur) => {
-          if (cur && r.some((x) => x.path === cur.repo && x.files.some((f) => f.path === cur.file))) return cur
+          if (cur && r.some((x) => x.id === cur.repo && x.files.some((f) => f.path === cur.file))) return cur
           const first = r.find((x) => x.files.length)
-          return first ? { repo: first.path, file: first.files[0].path } : null
+          return first ? { repo: first.id, file: first.files[0].path } : null
         })
       },
       (e) => !stale && setError(message(e))
@@ -124,9 +129,9 @@ export function Changes({ session, isOpen, onClose }: { session: Session; isOpen
     return () => {
       stale = true
     }
-  }, [session.id, bases, stamp])
+  }, [session.id, bases, stamp, scope])
 
-  const base = repos?.find((r) => r.path === sel?.repo)?.base
+  const base = repos?.find((r) => r.id === sel?.repo)?.base
   useEffect(() => {
     if (!sel || !base) return setDiff(null)
     let stale = false
@@ -139,6 +144,15 @@ export function Changes({ session, isOpen, onClose }: { session: Session; isOpen
     }
   }, [sel?.repo, sel?.file, base, stamp])
 
+  const pickScope = (v: 'session' | 'all') => {
+    setScope(v)
+    setRepos(null)
+    setSel(null)
+    setPrFor(null)
+    setError('')
+  }
+  const unfolded = (r: RepoChanges, i: number) => folds[r.id] ?? (i === 0 || repos!.length <= MAX_UNFOLDED)
+
   const askCommit = (r: RepoChanges) => {
     // Le texte est déposé dans la zone de saisie, sans être envoyé.
     window.api.writePty(session.id, `Commite les modifications de ${r.name} sur la branche ${r.branch}, sans pousser.`)
@@ -149,44 +163,54 @@ export function Changes({ session, isOpen, onClose }: { session: Session; isOpen
     <div className="changes" ref={root} tabIndex={-1} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
       <div className="changes-head">
         <strong>Modifications</strong>
-        {!session.worktree && <span className="muted">Celles de tout le dossier du projet, quelle que soit la discussion</span>}
+        <Segmented className="segmented" options={SCOPES} value={scope} onChange={pickScope} />
         <span className="spacer" />
         <button onClick={() => setStamp((n) => n + 1)}>Actualiser</button>
         <button onClick={onClose}>Fermer</button>
       </div>
       {error && <pre className="pr-error">{error}</pre>}
       {!repos && !error && <div className="empty">Lecture des modifications…</div>}
-      {repos?.length === 0 && <div className="empty">Aucune modification, ou pas de dépôt git dans ce dossier</div>}
+      {repos?.length === 0 && (
+        <div className="empty">
+          {scope === 'session' ? "Cette discussion n'a pas de modification à montrer" : 'Aucune modification, ou pas de dépôt git dans ce dossier'}
+        </div>
+      )}
       {!!repos?.length && (
         <div className="changes-body">
           <div className="changes-files">
-            {repos.map((r) => (
-              <section key={r.path}>
-                <div className="changes-repo">
-                  <strong>{r.name}</strong>
-                  <span className="muted" title={r.branch}>⑂ {r.branch}</span>
-                </div>
+            {repos.map((r, i) => (
+              <section key={r.id}>
+                <button className="changes-repo" aria-expanded={unfolded(r, i)} title={r.live ? `${r.branch}\n${r.path}` : `${r.branch}\nPas ouverte dans un dossier en ce moment : seuls ses commits sont montrés`} onClick={() => setFolds({ ...folds, [r.id]: !unfolded(r, i) })}>
+                  <span className="fold">›</span>
+                  <span className="names">
+                    <strong>{r.name}</strong>
+                    <span className="muted branch">⑂ {r.branch === 'HEAD' ? 'aucune branche' : r.branch}</span>
+                  </span>
+                  <span className="muted count">{r.files.length}</span>
+                </button>
+                {unfolded(r, i) && (
+                <div className="changes-section">
                 <div className="changes-base">
                   <label>
                     <span className="muted">par rapport à </span>
-                    <select value={r.base} onChange={(e) => setBases({ ...bases, [r.path]: e.target.value })}>
+                    <select value={r.base} onChange={(e) => setBases({ ...bases, [r.id]: e.target.value })}>
                       {[...new Set([r.base, ...r.bases])].map((b) => <option key={b}>{b}</option>)}
                     </select>
                   </label>
-                  <button className={prFor === r.path ? 'primary' : ''} onClick={() => setPrFor(prFor === r.path ? null : r.path)}>
+                  <button className={prFor === r.id ? 'primary' : ''} onClick={() => setPrFor(prFor === r.id ? null : r.id)}>
                     Pull request
                   </button>
                 </div>
-                {prFor === r.path && (
-                  <PullRequest key={`${r.path}:${r.base}:${r.commits.length}`} session={session} repo={r} canAsk={isOpen} onAskCommit={() => askCommit(r)} onDone={() => setPrFor(null)} />
+                {prFor === r.id && (
+                  <PullRequest key={`${r.id}:${r.base}:${r.commits.length}`} session={session} repo={r} canAsk={isOpen} onAskCommit={() => askCommit(r)} onDone={() => setPrFor(null)} />
                 )}
                 {r.files.length === 0 && <div className="muted changes-none">Aucun fichier modifié</div>}
                 {r.files.map((f) => (
                   <button
                     key={f.path}
-                    className={'changes-file' + (sel?.repo === r.path && sel.file === f.path ? ' selected' : '')}
+                    className={'changes-file' + (sel?.repo === r.id && sel.file === f.path ? ' selected' : '')}
                     title={`${f.path}\n${KIND[f.kind][1]}`}
-                    onClick={() => setSel({ repo: r.path, file: f.path })}
+                    onClick={() => setSel({ repo: r.id, file: f.path })}
                   >
                     <span className={`kind ${f.kind}`}>{KIND[f.kind][0]}</span>
                     <span className="file">
@@ -197,12 +221,14 @@ export function Changes({ session, isOpen, onClose }: { session: Session; isOpen
                     {f.removed > 0 && <span className="minus">−{f.removed}</span>}
                   </button>
                 ))}
+                </div>
+                )}
               </section>
             ))}
           </div>
           <div className="changes-diff">
             {sel && <div className="diff-path">{sel.file}</div>}
-            {diff !== null && <Diff key={sel?.file} text={diff} />}
+            {diff !== null && <Diff key={`${sel?.repo}:${sel?.file}`} text={diff} />}
           </div>
         </div>
       )}

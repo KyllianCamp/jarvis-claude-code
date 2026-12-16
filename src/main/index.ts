@@ -147,7 +147,7 @@ app.whenReady().then(() => {
   ipcMain.handle('plans:read', (_e, file: string) => readPlan(file))
   ipcMain.handle('limits:get', () => readLimits())
   ipcMain.handle('git:repos', (_e, projectId: string) => projectRepos(projectId))
-  ipcMain.handle('changes:list', (_e, id: string, bases: Record<string, string>) => listChanges(id, bases))
+  ipcMain.handle('changes:list', (_e, id: string, bases: Record<string, string>, all: boolean) => listChanges(id, bases, all))
   ipcMain.handle('changes:diff', (_e, id: string, repo: string, base: string, file: string) => fileDiff(id, repo, base, file))
   ipcMain.handle('changes:push', (_e, id: string, repo: string, base: string, title: string, body: string) =>
     pushForPullRequest(id, repo, base, title, body)

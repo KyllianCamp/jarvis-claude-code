@@ -1,4 +1,15 @@
+import { existsSync } from 'fs'
 import { open, stat } from 'fs/promises'
+
+// Commande ou modification de fichier demandée par Claude (heures en secondes).
+export interface ToolCall {
+  start: number
+  end: number | null // pas encore terminée
+  cwd: string
+  gone: boolean // le dossier où elle a tourné n'existe plus (worktree supprimé)
+  background: boolean
+  text: string // commande, ou chemin du fichier modifié
+}
 
 // Lecture des transcripts Claude Code. Un fichier peut dépasser 20 Mo et grossit sans cesse : on n'en lit que la
 // suite ajoutée depuis la dernière fois, et on ne garde que le texte des messages (pas les résultats d'outils).
@@ -9,6 +20,8 @@ export interface Transcript {
   cwd: string // dossier de travail au début de la conversation
   hasUser: boolean // contient une vraie conversation
   texts: string[] // messages (utilisateur et assistant), dans l'ordre
+  calls: ToolCall[] // commandes et modifications de fichiers
+  running: Map<string, ToolCall> // celles dont le résultat n'est pas encore lu
 }
 
 interface Entry {
@@ -28,12 +41,49 @@ const textOf = (content: unknown): string => {
   return ''
 }
 
+const seconds = (iso: unknown) => Date.parse(String(iso)) / 1000
+const WRITERS = new Set(['Bash', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
+const MAX_COMMAND = 20_000
+
+function readCalls(d: any, t: Transcript) {
+  if (!Array.isArray(d.message?.content) || !d.timestamp) return
+  for (const c of d.message.content) {
+    if (c?.type !== 'tool_use' || !WRITERS.has(c.name)) continue
+    const i = c.input ?? {}
+    const call: ToolCall = {
+      start: seconds(d.timestamp),
+      end: null,
+      cwd: d.cwd ?? '',
+      gone: !!d.cwd && !existsSync(d.cwd),
+      background: !!i.run_in_background,
+      text: String(i.command ?? i.file_path ?? i.notebook_path ?? '').slice(0, MAX_COMMAND)
+    }
+    t.calls.push(call)
+    t.running.set(c.id, call)
+  }
+}
+
+function readResult(line: string, t: Transcript) {
+  const ids = [...line.matchAll(/"tool_use_id":"([^"]+)"/g)].map((m) => m[1]).filter((id) => t.running.has(id))
+  if (!ids.length) return
+  try {
+    const end = seconds(JSON.parse(line).timestamp)
+    for (const id of ids) {
+      t.running.get(id)!.end = end
+      t.running.delete(id)
+    }
+  } catch {
+    /* ligne illisible */
+  }
+}
+
 function readLine(line: string, t: Transcript) {
   if (!t.cwd) t.cwd = /"cwd":"((?:[^"\\]|\\.)+)"/.exec(line)?.[1] ?? ''
   const title = line.includes('"custom-title"') || line.includes('"ai-title"')
   const user = line.includes('"type":"user"')
   if (user) t.hasUser = true
-  // Les résultats d'outils sont de loin les lignes les plus lourdes, sans intérêt ici.
+  if (t.running.size && line.includes('"type":"tool_result"')) readResult(line, t)
+  // Les résultats d'outils sont de loin les lignes les plus lourdes : leur contenu n'a pas d'intérêt ici.
   if (!title && (!(user || line.includes('"type":"assistant"')) || line.includes('"type":"tool_result"'))) return
   let d: any
   try {
@@ -44,6 +94,7 @@ function readLine(line: string, t: Transcript) {
   if (d.type === 'custom-title' && d.customTitle) t.custom = d.customTitle
   else if (d.type === 'ai-title' && d.aiTitle) t.ai = d.aiTitle
   else if ((d.type === 'user' || d.type === 'assistant') && !d.isMeta) {
+    if (d.type === 'assistant') readCalls(d, t)
     const text = textOf(d.message?.content)
     if (!text) return
     t.texts.push(text)
@@ -56,7 +107,7 @@ async function refresh(path: string): Promise<Transcript> {
   let e = cache.get(path)
   if (e && e.mtime === st.mtimeMs && e.offset <= st.size) return e.data
   // Fichier raccourci (réécrit) : on repart du début.
-  if (!e || st.size < e.offset) e = { offset: 0, mtime: 0, data: { custom: '', ai: '', first: '', cwd: '', hasUser: false, texts: [] } }
+  if (!e || st.size < e.offset) e = { offset: 0, mtime: 0, data: { custom: '', ai: '', first: '', cwd: '', hasUser: false, texts: [], calls: [], running: new Map() } }
 
   const fh = await open(path, 'r')
   try {

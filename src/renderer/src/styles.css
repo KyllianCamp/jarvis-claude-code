@@ -244,9 +244,12 @@ pre { margin: 0; max-height: 220px; overflow: auto; background: var(--sunken); p
 .changes-head .spacer { flex: 1; }
 .changes-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(240px, 36%) minmax(0, 1fr); }
 .changes-files { overflow-y: auto; border-right: .5px solid var(--line); padding: 8px 8px 130px; }
-.changes-files section + section { margin-top: 14px; padding-top: 12px; border-top: .5px solid var(--line); }
-.changes-repo { display: flex; gap: 8px; align-items: baseline; padding: 4px 8px; }
-.changes-repo span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.changes-files section + section { margin-top: 6px; padding-top: 6px; border-top: .5px solid var(--line); }
+.changes-repo { display: flex; gap: 8px; align-items: center; width: 100%; padding: 5px 8px; border-radius: 8px; background: none; text-align: left; }
+.changes-repo:hover { background: var(--hover); }
+.changes-repo .names { flex: 1; min-width: 0; display: grid; } .changes-repo .branch { font-size: 12px; overflow-wrap: anywhere; }
+.changes-repo .fold { flex: none; font-size: 17px; line-height: 1; color: var(--muted); transition: rotate .3s var(--glide); } .changes-repo[aria-expanded="true"] .fold { rotate: 90deg; }
+.changes-section { animation: drop-in .3s var(--glide); }
 .changes-base { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; padding: 2px 8px 8px; }
 .changes-base select { max-width: 160px; }
 .changes-none { padding: 4px 8px; }

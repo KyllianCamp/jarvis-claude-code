@@ -106,9 +106,11 @@ export interface FileChange {
 }
 
 export interface RepoChanges {
+  id: string
   path: string
   name: string
   branch: string
+  live: boolean // branche active dans `path` ; sinon seuls ses commits sont comparés
   base: string // branche de comparaison
   bases: string[] // branches proposées comme base
   files: FileChange[]

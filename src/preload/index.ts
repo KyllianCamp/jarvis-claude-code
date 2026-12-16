@@ -27,7 +27,7 @@ const api = {
   readPlan: (file: string): Promise<string> => ipcRenderer.invoke('plans:read', file),
   getLimits: (): Promise<Limits | null> => ipcRenderer.invoke('limits:get'),
   getRepos: (projectId: string): Promise<string[]> => ipcRenderer.invoke('git:repos', projectId),
-  listChanges: (id: string, bases: Record<string, string>): Promise<RepoChanges[]> => ipcRenderer.invoke('changes:list', id, bases),
+  listChanges: (id: string, bases: Record<string, string>, all: boolean): Promise<RepoChanges[]> => ipcRenderer.invoke('changes:list', id, bases, all),
   fileDiff: (id: string, repo: string, base: string, file: string): Promise<string> => ipcRenderer.invoke('changes:diff', id, repo, base, file),
   pushForPullRequest: (id: string, repo: string, base: string, title: string, body: string): Promise<string> =>
     ipcRenderer.invoke('changes:push', id, repo, base, title, body),
