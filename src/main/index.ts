@@ -1,7 +1,7 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, powerMonitor, shell } from 'electron'
 import { join } from 'path'
 
-import { loadStore, getStore, saveStore } from './store'
+import { loadStore, getStore, saveFromUi, saveStore } from './store'
 import { openSession, writePty, resizePty, closePty, killAll, runningPtys } from './pty'
 import { readLimits, setupStatusline } from './limits'
 import { listVoices, readDictation, setupVoice, setVoiceActive, speak, stopSpeaking, watchVoice } from './voice'
@@ -27,6 +27,7 @@ app.setName(APP_NAME)
 
 
 let win: BrowserWindow | null = null
+let quitting = false // fermeture réelle de l'app, et non de sa seule fenêtre
 
 // Supprime définitivement les discussions archivées depuis plus de 15 jours (l'entrée Orbit seulement :
 // le transcript Claude Code dans ~/.claude reste intact). Une archive sans date (import Switchboard) démarre son délai ici.
@@ -67,6 +68,17 @@ function createWindow() {
   if (process.env['ELECTRON_RENDERER_URL']) win.loadURL(process.env['ELECTRON_RENDERER_URL'])
   else win.loadFile(join(__dirname, '../renderer/index.html'))
   startScheduler(win)
+  // Fermer la fenêtre la masque : les discussions et les tâches planifiées continuent (Cmd+Q pour tout arrêter).
+  win.on('close', (e) => {
+    if (quitting || process.platform !== 'darwin') return
+    e.preventDefault()
+    win?.webContents.send('window:hidden')
+    // Masquer une fenêtre en plein écran laisserait un écran noir.
+    if (win?.isFullScreen()) {
+      win.once('leave-full-screen', () => win?.hide())
+      win.setFullScreen(false)
+    } else win?.hide()
+  })
   win.on('closed', () => {
     killAll()
     stopSpeaking()
@@ -77,13 +89,13 @@ function createWindow() {
 app.whenReady().then(() => {
   // Packagée, l'icône vient du bundle (icon.icns) ; ce chemin ne sert qu'en développement.
   if (process.platform === 'darwin' && !app.isPackaged) app.dock?.setIcon(ICON)
-  loadStore()
+  const problem = loadStore()
   setupVoice()
   setupStatusline()
   watchVoice(() => win)
 
   ipcMain.handle('store:get', () => getStore())
-  ipcMain.handle('store:save', (_e, s: Store) => saveStore(s))
+  ipcMain.handle('store:save', (_e, s: Store) => saveFromUi(s))
   ipcMain.handle('dialog:folder', async () => {
     const r = await dialog.showOpenDialog({ properties: ['openDirectory'] })
     return r.canceled ? null : r.filePaths[0]
@@ -136,13 +148,29 @@ app.whenReady().then(() => {
   ipcMain.handle('schedule:run', (_e, id: string) => runSchedule(win, id))
 
   createWindow()
+  if (problem) dialog.showMessageBox(win!, { type: 'warning', message: 'Données d\'Orbit', detail: problem })
   purgeArchived()
   // L'app reste souvent ouverte plusieurs jours : on revérifie régulièrement.
   setInterval(purgeArchived, 3600 * 1000)
-  app.on('activate', () => BrowserWindow.getAllWindows().length === 0 && createWindow())
+  app.on('activate', () => (win ? win.show() : createWindow()))
+  // Extinction du Mac : ne pas la bloquer avec une question.
+  powerMonitor.on('shutdown', () => (quitting = true))
 })
 
-app.on('before-quit', () => {
+app.on('before-quit', (e) => {
+  const open = runningPtys().length
+  if (!quitting && open > 0) {
+    const choice = dialog.showMessageBoxSync({
+      type: 'question',
+      message: open > 1 ? `${open} discussions sont ouvertes` : 'Une discussion est ouverte',
+      detail: 'Quitter Orbit arrête Claude. Vous pourrez les rouvrir et les reprendre ensuite.',
+      buttons: ['Quitter', 'Annuler'],
+      defaultId: 0,
+      cancelId: 1
+    })
+    if (choice === 1) return e.preventDefault()
+  }
+  quitting = true
   killAll()
   stopSpeaking()
 })

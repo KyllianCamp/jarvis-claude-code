@@ -63,8 +63,8 @@ export function App() {
   const [creating, setCreating] = useState(false) // création d'un worktree en cours
 
   useEffect(() => {
-    window.api.getStore().then(setStore)
-    return window.api.onStoreChanged(() => window.api.getStore().then(setStore))
+    loadFromMain()
+    return window.api.onStoreChanged(loadFromMain)
   }, [])
 
   useEffect(() => {
@@ -107,11 +107,27 @@ export function App() {
   useEffect(() => {
     if (voiceId && (voiceId !== activeId || view !== 'sessions' || !running.has(voiceId))) stopTalking()
   }, [voiceId, activeId, view, running])
-  useEffect(() => stopTalking, [])
+  useEffect(() => {
+    const off = window.api.onWindowHidden(stopTalking)
+    return () => {
+      off()
+      stopTalking()
+    }
+  }, [])
 
   // Dernier état du store, pour appliquer le résultat d'appels asynchrones sans écraser des changements récents.
   const storeRef = useRef(store)
-  storeRef.current = store
+  // Seul point d'écriture : la référence est à jour tout de suite, deux modifications rapprochées se cumulent.
+  const commit = (next: Store) => {
+    storeRef.current = next
+    setStore(next)
+    return window.api.saveStore(next)
+  }
+  const loadFromMain = () =>
+    window.api.getStore().then((s) => {
+      storeRef.current = s
+      setStore(s)
+    })
 
   // Titre automatique : uniquement pour les discussions encore au titre par défaut ou déjà titrées automatiquement.
   const syncTitles = () => {
@@ -128,8 +144,7 @@ export function App() {
       })
       if (!changed) return
       const next = { ...cur, sessions }
-      setStore(next)
-      window.api.saveStore(next)
+      commit(next)
     })
   }
 
@@ -175,9 +190,7 @@ export function App() {
   }, [query, store.sessions.length])
 
   const update = (patch: Partial<Store>) => {
-    const next = { ...store, ...patch }
-    setStore(next)
-    window.api.saveStore(next)
+    commit({ ...storeRef.current, ...patch })
   }
 
   const addProject = async () => {
@@ -190,7 +203,7 @@ export function App() {
 
   const importAll = async () => {
     const r = await window.api.importAll()
-    setStore(await window.api.getStore())
+    await loadFromMain()
     alert(`${r.projects} projet(s) créé(s), ${r.sessions} conversation(s) importée(s)`)
   }
 
@@ -231,8 +244,7 @@ export function App() {
     }
     const cur = storeRef.current
     const next = { ...cur, sessions: [s, ...cur.sessions] }
-    setStore(next)
-    await window.api.saveStore(next)
+    await commit(next)
     openSession(s.id)
   }
 
@@ -269,13 +281,12 @@ export function App() {
   }
 
   const patchSession = (id: string, patch: Partial<Session>) =>
-    update({ sessions: store.sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)) })
+    update({ sessions: storeRef.current.sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)) })
 
   const setTickets = (id: string, tickets: string[]) => {
     const cur = storeRef.current
     const next = { ...cur, sessions: cur.sessions.map((s) => (s.id === id ? { ...s, tickets, jiraKey: undefined } : s)) }
-    setStore(next)
-    window.api.saveStore(next)
+    commit(next)
   }
 
   // Lie un ou plusieurs tickets (clés ou URL Jira) à une discussion.

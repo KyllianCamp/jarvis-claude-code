@@ -44,6 +44,7 @@ const api = {
   onPtyData: (cb: (id: string, d: string) => void) => on('pty:data', cb),
   onPtyStarted: (cb: (id: string) => void) => on('pty:started', cb),
   onPtyExit: (cb: (id: string) => void) => on('pty:exit', cb),
+  onWindowHidden: (cb: () => void) => on('window:hidden', cb),
   onStoreChanged: (cb: () => void) => on('store:changed', cb)
 }
 
