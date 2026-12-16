@@ -119,6 +119,31 @@ export interface RepoChanges {
   web?: string // adresse du dépôt sur la forge
 }
 
+// Agent lancé par Claude dans une discussion.
+export interface Subagent {
+  id: string
+  title: string
+  type: string
+  state: 'working' | 'done' | 'stopped'
+  started: number
+  updated: number
+}
+
+export interface SubagentStep {
+  kind: 'prompt' | 'message' | 'text' | 'tool' | 'result' | 'report'
+  text: string
+  id?: string // relie un résultat à son outil
+  name?: string
+  title?: string
+  error?: boolean
+}
+
+export interface SubagentPage {
+  steps: SubagentStep[]
+  next: number // où reprendre la lecture
+  restart: boolean // fichier réécrit : ces étapes remplacent les précédentes
+}
+
 // Commandes du menu de l'application, exécutées par l'interface.
 export type MenuAction = 'new' | 'search' | 'settings' | 'next' | 'previous' | 'waiting' | 'changes' | 'close' | 'nav'
 

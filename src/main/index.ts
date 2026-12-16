@@ -12,7 +12,8 @@ import { listPlans, readPlan } from './plans'
 import { lastMessageTime } from './lastmessage'
 import { sessionTranscript } from './usage'
 import { createWorktree, listProjectWorktrees, projectRepos, removeWorktree, worktreeStatuses } from './worktrees'
-import { fileDiff, listChanges, pushForPullRequest } from './changes'
+import { fileDiff, listChanges, openInEditor, pushForPullRequest } from './changes'
+import { listSubagents, readSubagent } from './subagents'
 import { setupMenu } from './menu'
 import { listAgentFiles, readAgentFile, saveAgentFile } from './agentfiles'
 import { autoTitles } from './titles'
@@ -71,6 +72,12 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url)
     return { action: 'deny' }
+  })
+  // Lien cliqué dans un plan ou le rapport d'un agent : dans le navigateur, sans quitter l'interface.
+  win.webContents.on('will-navigate', (e) => {
+    if (e.url === win?.webContents.getURL()) return
+    e.preventDefault()
+    if (/^https?:/.test(e.url)) shell.openExternal(e.url)
   })
   if (process.env['ELECTRON_RENDERER_URL']) win.loadURL(process.env['ELECTRON_RENDERER_URL'])
   else win.loadFile(join(__dirname, '../renderer/index.html'))
@@ -152,6 +159,9 @@ app.whenReady().then(() => {
   ipcMain.handle('changes:push', (_e, id: string, repo: string, base: string, title: string, body: string) =>
     pushForPullRequest(id, repo, base, title, body)
   )
+  ipcMain.handle('changes:edit', (_e, id: string, repo: string, base?: string, file?: string) => openInEditor(id, repo, base, file))
+  ipcMain.handle('subagents:list', (_e, id: string) => listSubagents(id))
+  ipcMain.handle('subagents:read', (_e, id: string, agent: string, offset: number) => readSubagent(id, agent, offset))
   ipcMain.handle('worktree:create', (_e, projectId: string, sessionId: string, repo?: string) => createWorktree(projectId, sessionId, repo))
   ipcMain.handle('worktree:status', (_e, ids: string[]) => worktreeStatuses(ids))
   ipcMain.handle('worktree:remove', (_e, sessionId: string, force: boolean) => removeWorktree(sessionId, force))

@@ -9,6 +9,7 @@ import { ensureWorktree } from './worktrees'
 import { sessionEnded, sessionStarted } from './activity'
 
 const ptys = new Map<string, pty.IPty>()
+const starts = new Map<string, number>() // heure de lancement de Claude
 const starting = new Set<string>() // ouverture en cours (recréation d'un worktree)
 
 // Shell de login pour récupérer le PATH de l'utilisateur (l'app lancée depuis le Finder ne l'a pas).
@@ -47,6 +48,7 @@ export async function openSession(win: BrowserWindow, sessionId: string, cols: n
     env: cleanEnv({ JARVIS_SESSION: sessionId }) // identifie la discussion dans les hooks
   })
   ptys.set(sessionId, p)
+  starts.set(sessionId, Date.now())
 
   if (!session.started) {
     saveStore({
@@ -71,6 +73,7 @@ export async function openSession(win: BrowserWindow, sessionId: string, cols: n
 }
 
 export const runningPtys = () => [...ptys.keys()]
+export const startedAt = (id: string) => (ptys.has(id) ? starts.get(id) : undefined)
 export const writePty = (id: string, d: string) => ptys.get(id)?.write(d)
 export const resizePty = (id: string, c: number, r: number) => ptys.get(id)?.resize(c, r)
 export const closePty = (id: string) => {

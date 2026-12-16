@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { Activities, AgentGroup, ClaudeEvent, Limits, MenuAction, PlanInfo, ProjectWorktree, RepoChanges, SearchHit, Store, Worktree, WorktreeStatus } from '../shared/types'
+import type { Activities, AgentGroup, ClaudeEvent, Limits, MenuAction, PlanInfo, ProjectWorktree, RepoChanges, SearchHit, Store, Subagent, SubagentPage, Worktree, WorktreeStatus } from '../shared/types'
 
 const on = (channel: string, cb: (...a: any[]) => void) => {
   const h = (_e: unknown, ...a: any[]) => cb(...a)
@@ -31,6 +31,9 @@ const api = {
   fileDiff: (id: string, repo: string, base: string, file: string): Promise<string> => ipcRenderer.invoke('changes:diff', id, repo, base, file),
   pushForPullRequest: (id: string, repo: string, base: string, title: string, body: string): Promise<string> =>
     ipcRenderer.invoke('changes:push', id, repo, base, title, body),
+  openInEditor: (id: string, repo: string, base?: string, file?: string): Promise<void> => ipcRenderer.invoke('changes:edit', id, repo, base, file),
+  listSubagents: (id: string): Promise<Subagent[]> => ipcRenderer.invoke('subagents:list', id),
+  readSubagent: (id: string, agent: string, offset: number): Promise<SubagentPage> => ipcRenderer.invoke('subagents:read', id, agent, offset),
   setTheme: (pref: 'system' | 'dark' | 'light') => ipcRenderer.send('theme:set', pref),
   onMenu: (cb: (action: MenuAction) => void) => on('menu:action', cb),
   createWorktree: (projectId: string, sessionId: string, repo?: string): Promise<Worktree> =>

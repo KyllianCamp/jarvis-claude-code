@@ -1,7 +1,9 @@
 import { execFile } from 'child_process'
-import { basename } from 'path'
+import { existsSync } from 'fs'
+import { basename, join } from 'path'
 import { promisify } from 'util'
 import type { FileChange, RepoChanges } from '../shared/types'
+import { openComparison, openFolder } from './editor'
 import { cleanEnv } from './env'
 import { getStore } from './store'
 import { touchedBy, type Target } from './touched'
@@ -167,6 +169,24 @@ export async function fileDiff(sessionId: string, id: string, base: string, file
   // Fichier nouveau : comparé à un fichier vide. git répond par le code 1 quand il y a des différences.
   const out = await git(path, ...opts, '--no-index', '--', '/dev/null', file).catch((e) => String(e.stdout ?? ''))
   return out.slice(0, MAX_DIFF)
+}
+
+// Ouvre le dépôt dans VS Code, sur la première ligne modifiée d'un fichier si l'on en donne un.
+export async function openInEditor(sessionId: string, id: string, base?: string, file?: string): Promise<void> {
+  const t = await checkedTarget(sessionId, id)
+  if (!file || !base) return openFolder(t.path)
+  if (t.live && existsSync(join(t.path, file))) {
+    const diff = await attempt(git(t.path, 'diff', '--no-ext-diff', '--no-color', '--no-renames', '-U0', await startPoint(t, base), '--', `:(literal)${file}`))
+    return openFolder(t.path, file, Number(/^@@ [^+]*\+(\d+)/m.exec(diff)?.[1]) || 1)
+  }
+  // Branche ouverte dans aucun dossier, ou fichier supprimé : on montre la comparaison.
+  const from = await startPoint(t, base)
+  const version = (ref: string) => attempt(git(t.path, 'show', `${ref}:${file}`))
+  await openComparison(
+    file,
+    { label: base, text: await version(from) },
+    { label: t.live ? 'supprimé' : t.branch, text: t.live ? '' : await version(tip(t)) }
+  )
 }
 
 // Pousse la branche puis renvoie la page de création : la pull request elle-même est validée par l'utilisateur sur le site.

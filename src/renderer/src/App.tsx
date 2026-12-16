@@ -12,7 +12,8 @@ import { keysIn, openTicket, ticketsOf } from './tickets'
 import { LimitsWidget } from './ActivityWidget'
 import { Changes } from './Changes'
 import { AnimatedList, Presence, Segmented, slideColumns } from './motion'
-import { Settings, useTheme } from './Settings'
+import { Settings, usePalette, useTheme } from './Settings'
+import { SubagentTabs, SubagentView, useSubagents } from './Subagents'
 import { WorktreeBadge } from './Worktree'
 
 const uuid = () => crypto.randomUUID()
@@ -38,6 +39,7 @@ export function App() {
   })
   const [showSettings, setShowSettings] = useState(false)
   const [themePref, setThemePref, theme] = useTheme()
+  const [palette, setPalette] = usePalette()
   const toggleNav = () => slideColumns('aside.sessions, main', () =>
     setNavCollapsed((c) => {
       try {
@@ -374,6 +376,17 @@ export function App() {
 
   const tabs = <Segmented className="tabs" options={TABS} value={view} onChange={(v) => confirmLeaveAgentFile() && setView(v)} />
 
+  // Agents lancés par Claude dans la discussion affichée : un onglet chacun.
+  const [subagentId, setSubagentId] = useState<string | null>(null)
+  const subagents = useSubagents(view === 'sessions' && activeId && running.has(activeId) ? activeId : null, subagentId)
+  const subagent = subagents.find((a) => a.id === subagentId)
+  useEffect(() => setSubagentId(null), [activeId])
+  const showSubagent = (id: string | null) => {
+    setSubagentId(id)
+    setChangesId(null)
+    if (!id && activeId) terminals.get(activeId)?.focus()
+  }
+
   // Sens d'entrée des pages : du côté de l'onglet choisi ; simple fondu si l'on change de projet ou de discussion.
   const shown = useRef({ view, dir: 0 })
   const tabAt = (v: View) => TABS.findIndex(([id]) => id === v)
@@ -684,7 +697,7 @@ export function App() {
         </>
       </aside>
 
-      <main>
+      <main className={subagents.length ? 'with-tabs' : ''}>
         {view === 'plans' && <PlanView key={planFile} file={planFile} />}
         {view === 'agents' && <AgentFileView path={agentFile} />}
         {view === 'schedules' && (
@@ -696,7 +709,7 @@ export function App() {
           />
         )}
         {opened.map((id) => (
-          <Terminal key={`${id}:${gen[id] ?? 0}`} sessionId={id} theme={theme} active={view === 'sessions' && id === activeId} />
+          <Terminal key={`${id}:${gen[id] ?? 0}`} sessionId={id} theme={theme} palette={palette} active={view === 'sessions' && id === activeId} />
         ))}
         {view === 'sessions' && activeId && store.sessions.find((x) => x.id === activeId) && (
           <SessionHeader
@@ -719,6 +732,8 @@ export function App() {
             }}
           />
         )}
+        {subagents.length > 0 && <SubagentTabs agents={subagents} shown={subagent?.id ?? null} onShow={showSubagent} />}
+        {subagent && activeId && <SubagentView key={subagent.id} sessionId={activeId} agent={subagent} onClose={() => showSubagent(null)} />}
         <Presence show={view === 'sessions' && !!activeId && changesId === activeId}>
           {activeId && (
           <Changes
@@ -732,7 +747,7 @@ export function App() {
           />
           )}
         </Presence>
-        {view === 'sessions' && activeId && running.has(activeId) && (
+        {view === 'sessions' && activeId && running.has(activeId) && !subagent && (
           // Dans le coin de l'encart du terminal.
           <button className="stop-btn" title="Arrêter la discussion (ferme le processus Claude)" onClick={() => closeSession(activeId)}>
             <span />
@@ -744,6 +759,8 @@ export function App() {
       <Presence show={showSettings}>
         <Settings theme={themePref}
           onTheme={setThemePref}
+          palette={palette}
+          onPalette={setPalette}
           notifications={store.settings?.notifications !== false}
           onNotifications={(on) => update({ settings: { ...store.settings, notifications: on } })}
           onImportAll={importAll} onClose={() => setShowSettings(false)} />

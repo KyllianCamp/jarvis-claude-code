@@ -3,17 +3,25 @@ import { Terminal as XTerm } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { PromptSelection } from './promptSelection'
 import { readScreen } from './screen'
+import type { Palette } from './Settings'
 
-// Couleurs du texte selon le thème de l'app ; le fond reste transparent (c'est la carte qui le donne).
-const THEMES = {
-  dark: { background: 'rgba(0,0,0,0)', foreground: '#f3eee5', cursor: '#f5b336', selectionBackground: '#f5b33640' },
-  light: { background: 'rgba(0,0,0,0)', foreground: '#2b2216', cursor: '#8a5200', selectionBackground: '#f2a71b4d' }
+// Couleurs du terminal, tirées de la feuille de style ; le fond reste transparent (c'est la carte qui le donne).
+// xterm ne comprend que les couleurs hexadécimales : un pixel dessiné fait la conversion.
+function colors() {
+  const style = getComputedStyle(document.documentElement)
+  const ctx = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })!
+  const hex = (name: string, alpha = '') => {
+    ctx.fillStyle = style.getPropertyValue(name).trim()
+    ctx.fillRect(0, 0, 1, 1)
+    return '#' + [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)].map((v) => v.toString(16).padStart(2, '0')).join('') + alpha
+  }
+  return { background: 'rgba(0,0,0,0)', foreground: hex('--text'), cursor: hex('--accent'), selectionBackground: hex('--fill', '4d') }
 }
 
 // Terminaux affichés, par discussion, pour leur rendre le clavier.
 export const terminals = new Map<string, XTerm>()
 
-export function Terminal({ sessionId, active, theme }: { sessionId: string; active: boolean; theme: 'dark' | 'light' }) {
+export function Terminal({ sessionId, active, theme, palette }: { sessionId: string; active: boolean; theme: 'dark' | 'light'; palette: Palette }) {
   const el = useRef<HTMLDivElement>(null)
   const fit = useRef<FitAddon>()
   const xterm = useRef<XTerm>()
@@ -24,7 +32,7 @@ export function Terminal({ sessionId, active, theme }: { sessionId: string; acti
       fontFamily: '"JetBrains Mono", "SF Mono", Menlo, monospace',
       cursorBlink: true,
       allowTransparency: true,
-      theme: THEMES[theme],
+      theme: colors(),
       minimumContrastRatio: theme === 'light' ? 4.5 : 1
     })
     xterm.current = term
@@ -116,9 +124,9 @@ export function Terminal({ sessionId, active, theme }: { sessionId: string; acti
 
   useEffect(() => {
     if (!xterm.current) return
-    xterm.current.options.theme = THEMES[theme]
+    xterm.current.options.theme = colors()
     xterm.current.options.minimumContrastRatio = theme === 'light' ? 4.5 : 1
-  }, [theme])
+  }, [theme, palette])
 
   useEffect(() => {
     if (active) requestAnimationFrame(() => fit.current?.fit())

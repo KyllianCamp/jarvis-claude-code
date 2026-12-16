@@ -153,6 +153,11 @@ export function Changes({ session, isOpen, onClose }: { session: Session; isOpen
   }
   const unfolded = (r: RepoChanges, i: number) => folds[r.id] ?? (i === 0 || repos!.length <= MAX_UNFOLDED)
 
+  const edit = (r: RepoChanges, file?: string) =>
+    window.api.openInEditor(session.id, r.id, r.base, file).then(() => setError(''), (e) => setError(message(e)))
+  const selected = repos?.find((r) => r.id === sel?.repo)
+  const selectedFile = selected?.files.find((f) => f.path === sel?.file)
+
   const askCommit = (r: RepoChanges) => {
     // Le texte est déposé dans la zone de saisie, sans être envoyé.
     window.api.writePty(session.id, `Commite les modifications de ${r.name} sur la branche ${r.branch}, sans pousser.`)
@@ -197,6 +202,12 @@ export function Changes({ session, isOpen, onClose }: { session: Session; isOpen
                       {[...new Set([r.base, ...r.bases])].map((b) => <option key={b}>{b}</option>)}
                     </select>
                   </label>
+                  <button
+                    title={r.live ? r.path : `Ouvre ${r.path}, qui est sur une autre branche en ce moment`}
+                    onClick={() => edit(r)}
+                  >
+                    Ouvrir dans VS Code
+                  </button>
                   <button className={prFor === r.id ? 'primary' : ''} onClick={() => setPrFor(prFor === r.id ? null : r.id)}>
                     Pull request
                   </button>
@@ -209,8 +220,9 @@ export function Changes({ session, isOpen, onClose }: { session: Session; isOpen
                   <button
                     key={f.path}
                     className={'changes-file' + (sel?.repo === r.id && sel.file === f.path ? ' selected' : '')}
-                    title={`${f.path}\n${KIND[f.kind][1]}`}
+                    title={`${f.path}\n${KIND[f.kind][1]}\nDouble-clic : ouvrir dans VS Code`}
                     onClick={() => setSel({ repo: r.id, file: f.path })}
+                    onDoubleClick={() => edit(r, f.path)}
                   >
                     <span className={`kind ${f.kind}`}>{KIND[f.kind][0]}</span>
                     <span className="file">
@@ -227,7 +239,17 @@ export function Changes({ session, isOpen, onClose }: { session: Session; isOpen
             ))}
           </div>
           <div className="changes-diff">
-            {sel && <div className="diff-path">{sel.file}</div>}
+            {selected && selectedFile && (
+              <div className="diff-path">
+                <span>{selectedFile.path}</span>
+                <button
+                  title={selected.live && selectedFile.kind !== 'deleted' ? 'Ouvre le projet et ce fichier, à la première ligne modifiée' : 'Cette version n\'est dans aucun dossier : VS Code montre la comparaison, en lecture seule'}
+                  onClick={() => edit(selected, selectedFile.path)}
+                >
+                  {selected.live && selectedFile.kind !== 'deleted' ? 'Ouvrir dans VS Code' : 'Comparer dans VS Code'}
+                </button>
+              </div>
+            )}
             {diff !== null && <Diff key={`${sel?.repo}:${sel?.file}`} text={diff} />}
           </div>
         </div>

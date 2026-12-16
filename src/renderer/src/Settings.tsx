@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import { CloseIcon } from './icons'
 import { Segmented } from './motion'
 
@@ -9,6 +9,42 @@ const THEME_OPTIONS: [ThemePref, string][] = [
   ['dark', 'Sombre'],
   ['light', 'Clair']
 ]
+
+export const PALETTES = [
+  ['miel', 'Miel'],
+  ['ocean', 'Océan'],
+  ['menthe', 'Menthe'],
+  ['lavande', 'Lavande'],
+  ['rose', 'Rose'],
+  ['graphite', 'Graphite']
+] as const
+export type Palette = (typeof PALETTES)[number][0]
+
+const readPalette = (): Palette => {
+  try {
+    return PALETTES.find(([id]) => id === localStorage.getItem('palette'))?.[0] ?? 'miel'
+  } catch {
+    return 'miel'
+  }
+}
+
+// Couleurs de l'interface (mémorisées), appliquées sur <html data-palette>.
+export function usePalette(): [Palette, (p: Palette) => void] {
+  const [palette, setPalette] = useState<Palette>(readPalette)
+  // Avant l'affichage : le terminal lit ses couleurs dans la feuille de style.
+  useLayoutEffect(() => {
+    document.documentElement.dataset.palette = palette
+  }, [palette])
+  const update = (p: Palette) => {
+    setPalette(p)
+    try {
+      localStorage.setItem('palette', p)
+    } catch {
+      /* stockage indisponible */
+    }
+  }
+  return [palette, update]
+}
 
 const readPref = (): ThemePref => {
   try {
@@ -32,7 +68,7 @@ export function useTheme(): [ThemePref, (t: ThemePref) => void, 'dark' | 'light'
   }, [])
 
   const theme = pref === 'system' ? (systemLight ? 'light' : 'dark') : pref
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme
   }, [theme])
 
@@ -53,6 +89,8 @@ export function useTheme(): [ThemePref, (t: ThemePref) => void, 'dark' | 'light'
 export function Settings({
   theme,
   onTheme,
+  palette,
+  onPalette,
   notifications,
   onNotifications,
   onImportAll,
@@ -60,6 +98,8 @@ export function Settings({
 }: {
   theme: ThemePref
   onTheme: (t: ThemePref) => void
+  palette: Palette
+  onPalette: (p: Palette) => void
   notifications: boolean
   onNotifications: (on: boolean) => void
   onImportAll: () => Promise<void>
@@ -87,6 +127,18 @@ export function Settings({
             <div className="muted">« Système » suit le réglage de macOS.</div>
           </div>
           <Segmented className="segmented" options={THEME_OPTIONS} value={theme} onChange={onTheme} />
+        </div>
+
+        <div className="setting colors">
+          <div className="setting-label">Couleurs</div>
+          <div className="swatches" role="radiogroup" aria-label="Couleurs">
+            {PALETTES.map(([id, label]) => (
+              <button key={id} role="radio" aria-checked={palette === id} className={'swatch' + (palette === id ? ' on' : '')} onClick={() => onPalette(id)}>
+                <span className="swatch-chip" data-palette={id} />
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <label className="setting">
