@@ -1,0 +1,677 @@
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { STATUSES, type AgentGroup, type PlanInfo, type Project, type Schedule, type Session, type StatusId, type Store, type ProjectWorktree, type Worktree, type WorktreeStatus } from '../../shared/types'
+import { Terminal, terminals } from './Terminal'
+import { VoiceBar } from './VoiceBar'
+import { VoiceConversation, type VoiceState } from './voice/conversation'
+import { Schedules } from './Schedules'
+import { PlansList, PlanView } from './Plans'
+import { AgentFilesList, AgentFileView, confirmLeaveAgentFile } from './AgentFiles'
+import { ago } from './util'
+import { SessionHeader } from './SessionHeader'
+import { StatusFilter } from './StatusFilter'
+import { keysIn, openTicket, ticketsOf } from './tickets'
+import { LimitsWidget } from './ActivityWidget'
+import { Settings, useTheme } from './Settings'
+import { WorktreeBadge } from './Worktree'
+
+const uuid = () => crypto.randomUUID()
+const DEFAULT_TITLE = 'Nouvelle discussion'
+const stateOf = (s: Session) => STATUSES.find((x) => x.id === s.status) ?? STATUSES[0]
+
+export function App() {
+  const [store, setStore] = useState<Store>({ projects: [], sessions: [], schedules: [] })
+  const [projectId, setProjectId] = useState<string | null>(null)
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const [opened, setOpened] = useState<string[]>([]) // sessions dont le terminal est monté
+  const [running, setRunning] = useState<Set<string>>(new Set()) // discussions ouvertes : processus Claude actif
+  const [gen, setGen] = useState<Record<string, number>>({}) // incrémenté pour relancer un terminal terminé
+  const [onlyOpen, setOnlyOpen] = useState(false)
+  // Menu des projets replié : seule la colonne des discussions reste. Mémorisé d'une session à l'autre.
+  const [navCollapsed, setNavCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem('navCollapsed') === '1'
+    } catch {
+      return false
+    }
+  })
+  const [showSettings, setShowSettings] = useState(false)
+  const [themePref, setThemePref, theme] = useTheme()
+  const toggleNav = () =>
+    setNavCollapsed((c) => {
+      try {
+        localStorage.setItem('navCollapsed', c ? '0' : '1')
+      } catch {
+        /* stockage indisponible */
+      }
+      return !c
+    })
+  const [view, setView] = useState<'sessions' | 'plans' | 'agents' | 'schedules'>('sessions')
+  const [filter, setFilter] = useState<string[]>([]) // vide = tous les états
+  const [plans, setPlans] = useState<PlanInfo[]>([])
+  const [planFile, setPlanFile] = useState<string | null>(null)
+  const [agentGroups, setAgentGroups] = useState<AgentGroup[]>([])
+  const [agentFile, setAgentFile] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+  const [contentHits, setContentHits] = useState<Set<string>>(new Set()) // discussions dont le contenu correspond
+  const [mtimes, setMtimes] = useState<Record<string, number>>({})
+  const [now, setNow] = useState(Date.now())
+  const [showArchived, setShowArchived] = useState(false) // liste des discussions archivées
+  const [wtStatus, setWtStatus] = useState<Record<string, WorktreeStatus>>({}) // état git des worktrees des discussions
+  const [repos, setRepos] = useState<Record<string, boolean>>({}) // projets qui sont des dépôts git
+  const [otherWts, setOtherWts] = useState<ProjectWorktree[]>([]) // worktrees du projet sans discussion liée
+  const [mainBranch, setMainBranch] = useState('') // branche du dépôt principal, base des worktrees repris
+  const [creating, setCreating] = useState(false) // création d'un worktree en cours
+
+  useEffect(() => {
+    window.api.getStore().then(setStore)
+    return window.api.onStoreChanged(() => window.api.getStore().then(setStore))
+  }, [])
+
+  useEffect(() => {
+    window.api.getRunning().then((ids) => setRunning(new Set(ids)))
+    const offStart = window.api.onPtyStarted((id) => setRunning((r) => new Set(r).add(id)))
+    const offExit = window.api.onPtyExit((id) =>
+      setRunning((r) => {
+        const n = new Set(r)
+        n.delete(id)
+        return n
+      })
+    )
+    return () => {
+      offStart()
+      offExit()
+    }
+  }, [])
+
+  // Conversation vocale : une seule à la fois, dans la discussion affichée (il n'y a qu'un micro).
+  const voiceRef = useRef<{ id: string; conv: VoiceConversation } | null>(null)
+  const [voiceId, setVoiceId] = useState<string | null>(null)
+  const [voiceState, setVoiceState] = useState<VoiceState>({ phase: 'starting' })
+  const stopTalking = () => {
+    voiceRef.current?.conv.stop()
+    voiceRef.current = null
+    setVoiceId(null)
+  }
+  const toggleTalk = (id: string) => {
+    const same = voiceRef.current?.id === id
+    stopTalking()
+    const term = terminals.get(id)
+    if (same || !term) return
+    const conv = new VoiceConversation(id, term, setVoiceState)
+    voiceRef.current = { id, conv }
+    setVoiceId(id)
+    conv.start()
+    term.focus()
+  }
+  // Le micro ne reste jamais ouvert sur une discussion masquée ou fermée.
+  useEffect(() => {
+    if (voiceId && (voiceId !== activeId || view !== 'sessions' || !running.has(voiceId))) stopTalking()
+  }, [voiceId, activeId, view, running])
+  useEffect(() => stopTalking, [])
+
+  // Dernier état du store, pour appliquer le résultat d'appels asynchrones sans écraser des changements récents.
+  const storeRef = useRef(store)
+  storeRef.current = store
+
+  // Titre automatique : uniquement pour les discussions encore au titre par défaut ou déjà titrées automatiquement.
+  const syncTitles = () => {
+    const ids = storeRef.current.sessions.filter((s) => !s.archived && (s.title === DEFAULT_TITLE || s.autoTitled)).map((s) => s.id)
+    if (!ids.length) return
+    window.api.getAutoTitles(ids).then((titles) => {
+      const cur = storeRef.current
+      let changed = false
+      const sessions = cur.sessions.map((s) => {
+        const t = titles[s.id]
+        if (!t || t === s.title || !(s.title === DEFAULT_TITLE || s.autoTitled)) return s
+        changed = true
+        return { ...s, title: t, autoTitled: true }
+      })
+      if (!changed) return
+      const next = { ...cur, sessions }
+      setStore(next)
+      window.api.saveStore(next)
+    })
+  }
+
+  useEffect(() => {
+    const tick = () => {
+      setNow(Date.now())
+      window.api.getMtimes().then(setMtimes)
+      syncTitles()
+      const wtIds = storeRef.current.sessions.filter((s) => s.worktree && !s.archived).map((s) => s.id)
+      if (wtIds.length) window.api.getWorktreeStatus(wtIds).then(setWtStatus)
+    }
+    tick()
+    const t = setInterval(tick, 15_000)
+    return () => clearInterval(t)
+  }, [store.sessions.length])
+
+  useEffect(() => {
+    if (view === 'plans') window.api.listPlans().then(setPlans)
+    if (view === 'agents') window.api.listAgentFiles().then(setAgentGroups)
+  }, [view])
+
+  // Dépôt git ? (active les worktrees) + worktrees existants du projet qui ne sont liés à aucune discussion.
+  const refreshWorktrees = () => {
+    if (!projectId) return setOtherWts([])
+    const pid = projectId
+    const path = storeRef.current.projects.find((p) => p.id === pid)?.path
+    if (path) window.api.isGitRepo(path).then((ok) => setRepos((r) => ({ ...r, [pid]: ok })))
+    window.api.listWorktrees(pid).then((list) => {
+      setMainBranch(list.find((w) => w.main)?.branch ?? '')
+      setOtherWts(list.filter((w) => !w.main && !storeRef.current.sessions.some((s) => s.worktree?.path === w.path)))
+    })
+  }
+  useEffect(refreshWorktrees, [projectId, store.sessions.length])
+
+  const lastActivity = (s: Session) => mtimes[s.id] ?? s.createdAt
+
+  // Recherche dans le contenu des conversations (en plus des titres), avec un léger délai de frappe.
+  useEffect(() => {
+    const q = query.trim()
+    if (q.length < 2) return setContentHits(new Set())
+    const t = setTimeout(() => window.api.searchSessions(q).then((ids) => setContentHits(new Set(ids))), 250)
+    return () => clearTimeout(t)
+  }, [query, store.sessions.length])
+
+  const update = (patch: Partial<Store>) => {
+    const next = { ...store, ...patch }
+    setStore(next)
+    window.api.saveStore(next)
+  }
+
+  const addProject = async () => {
+    const path = await window.api.pickFolder()
+    if (!path) return
+    const p: Project = { id: uuid(), name: path.split('/').pop() || path, path }
+    update({ projects: [...store.projects, p] })
+    setProjectId(p.id)
+  }
+
+  const importAll = async () => {
+    const r = await window.api.importAll()
+    setStore(await window.api.getStore())
+    alert(`${r.projects} projet(s) créé(s), ${r.sessions} conversation(s) importée(s)`)
+  }
+
+  const removeProject = (id: string) => {
+    store.sessions.filter((s) => s.projectId === id).forEach((s) => window.api.closePty(s.id))
+    update({
+      projects: store.projects.filter((p) => p.id !== id),
+      sessions: store.sessions.filter((s) => s.projectId !== id),
+      schedules: store.schedules.filter((s) => s.projectId !== id)
+    })
+    if (projectId === id) setProjectId(null)
+  }
+
+  // Nouvelle discussion, isolée dans un worktree git si demandé (par défaut : réglage « Worktree auto » du projet).
+  // `existing` reprend un worktree déjà présent sur le disque au lieu d'en créer un.
+  const addSession = async (inWorktree = !!project?.autoWorktree, existing?: Worktree) => {
+    if (!projectId || creating) return
+    const id = uuid()
+    let worktree = existing
+    if (inWorktree && !worktree) {
+      setCreating(true)
+      try {
+        worktree = await window.api.createWorktree(projectId, id)
+      } catch (e: any) {
+        return alert(`Impossible de créer le worktree :\n${e.message ?? e}`)
+      } finally {
+        setCreating(false)
+      }
+    }
+    const s: Session = {
+      id,
+      projectId,
+      title: DEFAULT_TITLE,
+      status: 'in_progress',
+      started: false,
+      createdAt: Date.now(),
+      ...(worktree && { worktree })
+    }
+    const cur = storeRef.current
+    const next = { ...cur, sessions: [s, ...cur.sessions] }
+    setStore(next)
+    await window.api.saveStore(next)
+    openSession(s.id)
+  }
+
+  // Supprime le dossier du worktree (la branche reste : la discussion le recrée si on la rouvre).
+  const dropWorktree = async (id: string) => {
+    window.api.closePty(id)
+    try {
+      await window.api.removeWorktree(id, false)
+    } catch (e: any) {
+      if (!confirm(`Le worktree contient des modifications non commitées.\n${e.message ?? e}\n\nForcer la suppression ?`)) return
+      try {
+        await window.api.removeWorktree(id, true)
+      } catch (e2: any) {
+        return alert(e2.message ?? String(e2))
+      }
+    }
+    window.api.getWorktreeStatus([id]).then((st) => setWtStatus((w) => ({ ...w, ...st })))
+    refreshWorktrees()
+  }
+
+  const openSession = (id: string) => {
+    setView('sessions')
+    // Terminal encore monté mais processus terminé : on le remonte pour relancer Claude.
+    if (opened.includes(id) && !running.has(id)) setGen((g) => ({ ...g, [id]: (g[id] ?? 0) + 1 }))
+    setOpened((o) => (o.includes(id) ? o : [...o, id]))
+    setActiveId(id)
+  }
+
+  // Fermer : arrête le processus Claude ; la discussion reste dans la liste et se rouvre d'un clic (--resume).
+  const closeSession = (id: string) => {
+    window.api.closePty(id)
+    setOpened((o) => o.filter((x) => x !== id))
+    if (activeId === id) setActiveId(null)
+  }
+
+  const patchSession = (id: string, patch: Partial<Session>) =>
+    update({ sessions: store.sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)) })
+
+  const setTickets = (id: string, tickets: string[]) => {
+    const cur = storeRef.current
+    const next = { ...cur, sessions: cur.sessions.map((s) => (s.id === id ? { ...s, tickets, jiraKey: undefined } : s)) }
+    setStore(next)
+    window.api.saveStore(next)
+  }
+
+  // Lie un ou plusieurs tickets (clés ou URL Jira) à une discussion.
+  const addTickets = (id: string, raw: string) => {
+    const session = storeRef.current.sessions.find((s) => s.id === id)
+    const keys = keysIn(raw)
+    if (!session || keys.length === 0) return alert('Clé de ticket invalide (ex. ABC-123)')
+    setTickets(id, [...new Set([...ticketsOf(session), ...keys])])
+  }
+
+  // « Supprimer » archive : la discussion disparaît des listes, puis est effacée après 15 jours.
+  const archiveSession = (id: string) => {
+    const s = store.sessions.find((x) => x.id === id)
+    if (s?.worktree && wtStatus[id]?.exists !== false && confirm(`Supprimer aussi le worktree ${s.worktree.branch} ? (la branche est conservée)`))
+      dropWorktree(id)
+    window.api.closePty(id)
+    setOpened((o) => o.filter((x) => x !== id))
+    if (activeId === id) setActiveId(null)
+    patchSession(id, { archived: true, archivedAt: Date.now() })
+  }
+
+  const restoreSession = (id: string) => patchSession(id, { archived: false, archivedAt: undefined })
+
+  const deleteSession = (id: string) => {
+    window.api.closePty(id)
+    setOpened((o) => o.filter((x) => x !== id))
+    if (activeId === id) setActiveId(null)
+    update({ sessions: store.sessions.filter((s) => s.id !== id) })
+  }
+
+  const project = store.projects.find((p) => p.id === projectId)
+  const isRepo = !!projectId && !!repos[projectId]
+  const q = query.trim().toLowerCase()
+  const live = store.sessions.filter((s) => !s.archived)
+  const archivedAll = store.sessions.filter((s) => s.archived)
+  const results = q
+    ? live
+        .filter((s) => s.title.toLowerCase().includes(q) || contentHits.has(s.id))
+        .sort((a, b) => lastActivity(b) - lastActivity(a))
+    : []
+  const sessions = (showArchived ? archivedAll : live)
+    .filter((s) => s.projectId === projectId && (filter.length === 0 || filter.includes(stateOf(s).id)))
+    .filter((s) => !onlyOpen || running.has(s.id))
+    .sort((a, b) => lastActivity(b) - lastActivity(a))
+  const countOf = (pid: string) => live.filter((s) => s.projectId === pid && s.status !== 'done').length
+  const openCountOf = (pid: string) => live.filter((s) => s.projectId === pid && running.has(s.id)).length
+
+  const tabs = (
+    <div className="tabs">
+      {([['sessions', 'Discussions'], ['plans', 'Plans'], ['agents', 'Agents'], ['schedules', 'Tâches']] as const).map(
+        ([id, label]) => (
+          <button key={id} className={view === id ? 'on' : ''} title={label} onClick={() => confirmLeaveAgentFile() && setView(id)}>
+            {label}
+          </button>
+        )
+      )}
+    </div>
+  )
+
+  return (
+    <div className={'app' + (navCollapsed ? ' nav-collapsed' : '')}>
+      {navCollapsed ? (
+      // Replié : une barre étroite avec les initiales des projets.
+      <aside className="projects rail">
+        <div className="drag" />
+        <button className="icon nav-toggle" title="Déplier le menu des projets" onClick={toggleNav}>
+          »
+        </button>
+        {store.projects.map((p) => (
+          <div
+            key={p.id}
+            className={'rail-item' + (p.id === projectId ? ' selected' : '')}
+            title={p.name}
+            onClick={() => {
+              setProjectId(p.id)
+              setView('sessions')
+            }}
+          >
+            <span className="avatar">{p.name.slice(0, 2).toUpperCase()}</span>
+            {openCountOf(p.id) > 0 && <span className="rail-open" title={`${openCountOf(p.id)} discussion(s) ouverte(s)`} />}
+          </div>
+        ))}
+        <button className="icon" title="Ajouter un projet" onClick={addProject}>+</button>
+        <button className="icon nav-toggle rail-settings" title="Paramètres" onClick={() => setShowSettings(true)}>
+          ⚙
+        </button>
+      </aside>
+      ) : (
+      <aside className="projects">
+        <div className="drag top-bar">
+          <button className="icon nav-toggle" title="Replier le menu des projets" onClick={toggleNav}>
+            «
+          </button>
+        </div>
+        <div className="section-title">
+          Projets
+          <span style={{ display: 'flex', gap: 4 }}>
+            <button className="icon" title="Ajouter un projet" onClick={addProject}>+</button>
+          </span>
+        </div>
+        <div className="search">
+          <input
+            placeholder="Rechercher dans toutes les discussions…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
+          />
+          {query && <button className="icon" onClick={() => setQuery('')}>×</button>}
+        </div>
+        {q && (
+          <div className="results">
+            <div className="muted results-count">{results.length} résultat(s)</div>
+            {results.map((s) => (
+              <div
+                key={s.id}
+                className={'result' + (s.id === activeId ? ' selected' : '')}
+                onClick={() => {
+                  setProjectId(s.projectId)
+                  openSession(s.id)
+                }}
+              >
+                <span className="dot" style={{ background: stateOf(s).color }} />
+                <div className="result-text">
+                  <div className="result-title">{s.title}</div>
+                  <div className="muted">
+                    {store.projects.find((p) => p.id === s.projectId)?.name}
+                    {running.has(s.id) && <span className="open-label"> · Ouverte</span>}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        {!q && store.projects.map((p) => (
+          <div
+            key={p.id}
+            className={'item' + (p.id === projectId ? ' selected' : '')}
+            onClick={() => {
+              setProjectId(p.id)
+              setView('sessions')
+            }}
+          >
+            <span className="avatar">{p.name.slice(0, 2).toUpperCase()}</span>
+            <span className="name">{p.name}</span>
+            {openCountOf(p.id) > 0 && (
+              <span className="open-count" title="Discussions ouvertes">
+                <span className="open-dot" />
+                {openCountOf(p.id)}
+              </span>
+            )}
+            {countOf(p.id) > 0 && <span className="badge">{countOf(p.id)}</span>}
+            <button
+              className="x"
+              title="Retirer"
+              onClick={(e) => {
+                e.stopPropagation()
+                confirm(`Retirer « ${p.name} » ?`) && removeProject(p.id)
+              }}
+            >
+              ×
+            </button>
+          </div>
+        ))}
+        <div className="projects-footer">
+          <button className="icon nav-toggle" title="Paramètres" onClick={() => setShowSettings(true)}>
+            ⚙
+          </button>
+        </div>
+      </aside>
+      )}
+
+      <aside className="sessions">
+        <div className="drag" />
+        <>
+            {tabs}
+            {view === 'agents' && <AgentFilesList groups={agentGroups} selected={agentFile} onSelect={setAgentFile} />}
+            {view === 'plans' && <PlansList plans={plans} selected={planFile} onSelect={setPlanFile} />}
+            {view === 'sessions' && !project && <div className="empty">Ajoutez ou sélectionnez un projet</div>}
+            {view === 'sessions' && project && (
+              <>
+                <div className="toolbar">
+                  <StatusFilter value={filter} onChange={setFilter} />
+                </div>
+                <div className="toolbar">
+                  <button
+                    className={onlyOpen ? 'primary' : ''}
+                    title="N'afficher que les discussions ouvertes (processus Claude actif)"
+                    onClick={() => setOnlyOpen(!onlyOpen)}
+                  >
+                    Ouvertes ({openCountOf(projectId!)})
+                  </button>
+                  {isRepo && (
+                    <button
+                      className={project.autoWorktree ? 'primary' : ''}
+                      title="Chaque nouvelle discussion démarre dans son propre worktree git (branche orbit/…)"
+                      onClick={() => update({ projects: store.projects.map((p) => (p.id === projectId ? { ...p, autoWorktree: !p.autoWorktree } : p)) })}
+                    >
+                      ⑂ Worktree auto
+                    </button>
+                  )}
+                  <button
+                    className={showArchived ? 'primary' : ''}
+                    title="Discussions archivées (supprimées définitivement après 15 jours)"
+                    onClick={() => setShowArchived(!showArchived)}
+                  >
+                    Archives{archivedAll.filter((s) => s.projectId === projectId).length > 0 && ` (${archivedAll.filter((s) => s.projectId === projectId).length})`}
+                  </button>
+                </div>
+                <div className="session-list">
+                {!showArchived && (
+                  <div className="new-session-row">
+                    <div className={'item session new-session' + (creating ? ' busy' : '')} onClick={() => addSession()}>
+                      {creating ? 'Création du worktree…' : project.autoWorktree && isRepo ? '+ Nouvelle discussion ⑂' : '+ Nouvelle discussion'}
+                    </div>
+                    {isRepo && (
+                      <button
+                        className="new-alt"
+                        disabled={creating}
+                        title={project.autoWorktree ? 'Nouvelle discussion dans le dépôt principal (sans worktree)' : 'Nouvelle discussion dans un nouveau worktree'}
+                        onClick={() => addSession(!project.autoWorktree)}
+                      >
+                        {project.autoWorktree ? 'sans ⑂' : '+ ⑂'}
+                      </button>
+                    )}
+                  </div>
+                )}
+                {!showArchived && otherWts.length > 0 && (
+                  <details className="other-wts">
+                    <summary className="muted">Autres worktrees ({otherWts.length})</summary>
+                    {otherWts.map((w) => (
+                      <div
+                        key={w.path}
+                        className="other-wt"
+                        title={`${w.path}\nCliquer pour ouvrir une discussion dans ce worktree`}
+                        onClick={() =>
+                          addSession(true, { path: w.path, branch: w.branch, base: mainBranch || w.branch })
+                        }
+                      >
+                        <span className="wt-branch">⑂ {w.branch}</span>
+                        <span className="muted wt-path">{w.path.replace(/^\/Users\/[^/]+/, '~')}</span>
+                      </div>
+                    ))}
+                  </details>
+                )}
+                {sessions.map((s) => (
+                  <div
+                    key={s.id}
+                    className={'item session' + (s.id === activeId ? ' selected' : '') + (s.archived ? ' archived' : '')}
+                    onClick={() => openSession(s.id)}
+                  >
+                    <span className="dot" style={{ background: stateOf(s).color }} />
+                    <div className="title-wrap">
+                    <span className="title">{s.title}</span>
+                      <div className="ago">
+                        {running.has(s.id) && <span className="open-label" title="Processus Claude actif"><span className="open-dot" />Ouverte · </span>}
+                        {s.archived && s.archivedAt
+                          ? `Supprimée dans ${Math.max(0, Math.ceil((s.archivedAt + 15 * 86400000 - now) / 86400000))} j`
+                          : ago(lastActivity(s), now)}
+                        {s.worktree && <WorktreeBadge wt={s.worktree} st={wtStatus[s.id]} />}
+                        {ticketsOf(s).map((k) => (
+                          <span key={k}>
+                            {' · '}
+                            <a
+                              className="ticket-link"
+                              title="Ouvrir dans Jira"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                openTicket(k)
+                              }}
+                            >
+                              {k}
+                            </a>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    <select
+                      className="status"
+                      style={{ '--c': stateOf(s).color } as CSSProperties}
+                      value={s.status}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => patchSession(s.id, { status: e.target.value as StatusId })}
+                    >
+                      {STATUSES.map((st) => (
+                        <option key={st.id} value={st.id}>
+                          {st.label}
+                        </option>
+                      ))}
+                    </select>
+                    {s.archived ? (
+                      <>
+                        <button
+                          className="x restore"
+                          title="Restaurer"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            restoreSession(s.id)
+                          }}
+                        >
+                          ↩
+                        </button>
+                        <button
+                          className="x"
+                          title="Supprimer définitivement"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            confirm('Supprimer définitivement cette discussion ?') && deleteSession(s.id)
+                          }}
+                        >
+                          ×
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                      {running.has(s.id) && (
+                        <button
+                          className="x close-session"
+                          title="Fermer (arrête Claude, la discussion reste disponible)"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            closeSession(s.id)
+                          }}
+                        >
+                          ⏻
+                        </button>
+                      )}
+                      <button
+                        className="x"
+                        title="Archiver (suppression définitive après 15 jours)"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          confirm('Archiver cette discussion ? Elle sera supprimée définitivement après 15 jours.') && archiveSession(s.id)
+                        }}
+                      >
+                        ×
+                      </button>
+                      </>
+                    )}
+                  </div>
+                ))}
+                </div>
+              </>
+            )}
+        </>
+      </aside>
+
+      <main className={voiceId ? 'talking' : ''}>
+        {view === 'plans' && <PlanView file={planFile} />}
+        {view === 'agents' && <AgentFileView path={agentFile} />}
+        {view === 'schedules' && (
+          <Schedules
+            projects={store.projects}
+            schedules={store.schedules}
+            defaultProjectId={projectId}
+            onChange={(next: Schedule[]) => update({ schedules: next })}
+          />
+        )}
+        {opened.map((id) => (
+          <Terminal key={`${id}:${gen[id] ?? 0}`} sessionId={id} theme={theme} active={view === 'sessions' && id === activeId} talking={id === voiceId} />
+        ))}
+        {view === 'sessions' && activeId && store.sessions.find((x) => x.id === activeId) && (
+          <SessionHeader
+            session={store.sessions.find((x) => x.id === activeId)!}
+            statusLabel={stateOf(store.sessions.find((x) => x.id === activeId)!).label}
+            isOpen={running.has(activeId)}
+            worktreeStatus={wtStatus[activeId]}
+            onRevealWorktree={(path) => window.api.reveal(path)}
+            onRemoveWorktree={() => confirm('Supprimer le dossier du worktree ? La branche est conservée et la discussion le recréera si vous la rouvrez.') && dropWorktree(activeId)}
+            talking={voiceId === activeId}
+            onTalk={() => toggleTalk(activeId)}
+            onClose={() => closeSession(activeId)}
+            onReopen={() => openSession(activeId)}
+            onTitle={(title) => patchSession(activeId, { title, autoTitled: false })}
+            onAddTickets={(raw) => addTickets(activeId, raw)}
+            onRemoveTicket={(key) => {
+              const cur = store.sessions.find((x) => x.id === activeId)!
+              setTickets(activeId, ticketsOf(cur).filter((k) => k !== key))
+            }}
+          />
+        )}
+        {voiceId && <VoiceBar state={voiceState} onAction={() => {
+              voiceRef.current?.conv.action()
+              terminals.get(voiceId)?.focus()
+            }} />}
+        {view === 'sessions' && activeId && running.has(activeId) && (
+          // Dans le coin de l'encart du terminal.
+          <button className="stop-btn" title="Arrêter la discussion (ferme le processus Claude)" onClick={() => closeSession(activeId)}>
+            <span />
+          </button>
+        )}
+        {view === 'sessions' && !activeId && <div className="empty">Sélectionnez ou créez une discussion</div>}
+      </main>
+      <LimitsWidget />
+      {showSettings && (
+        <Settings theme={themePref} onTheme={setThemePref} onImportAll={importAll} onClose={() => setShowSettings(false)} />
+      )}
+    </div>
+  )
+}

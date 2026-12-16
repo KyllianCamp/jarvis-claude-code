@@ -1,0 +1,51 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import type { AgentGroup, Dictation, Limits, PlanInfo, ProjectWorktree, Store, Usage, VoiceEvent, Worktree, WorktreeStatus } from '../shared/types'
+
+const on = (channel: string, cb: (...a: any[]) => void) => {
+  const h = (_e: unknown, ...a: any[]) => cb(...a)
+  ipcRenderer.on(channel, h)
+  return () => void ipcRenderer.removeListener(channel, h)
+}
+
+const api = {
+  getStore: (): Promise<Store> => ipcRenderer.invoke('store:get'),
+  saveStore: (s: Store) => ipcRenderer.invoke('store:save', s),
+  pickFolder: (): Promise<string | null> => ipcRenderer.invoke('dialog:folder'),
+  openPty: (id: string, cols: number, rows: number) => ipcRenderer.invoke('pty:open', id, cols, rows),
+  writePty: (id: string, d: string) => ipcRenderer.send('pty:write', id, d),
+  resizePty: (id: string, c: number, r: number) => ipcRenderer.send('pty:resize', id, c, r),
+  closePty: (id: string) => ipcRenderer.send('pty:close', id),
+  getRunning: (): Promise<string[]> => ipcRenderer.invoke('pty:running'),
+  getUsage: (ids: string[]): Promise<Record<string, Usage | null>> => ipcRenderer.invoke('usage:get', ids),
+  importSessions: (projectId: string): Promise<number> => ipcRenderer.invoke('sessions:import', projectId),
+  importAll: (): Promise<{ projects: number; sessions: number }> => ipcRenderer.invoke('sessions:importAll'),
+  searchSessions: (q: string): Promise<string[]> => ipcRenderer.invoke('sessions:search', q),
+  getMtimes: (): Promise<Record<string, number>> => ipcRenderer.invoke('sessions:mtimes'),
+  getAutoTitles: (ids: string[]): Promise<Record<string, string>> => ipcRenderer.invoke('sessions:autoTitles', ids),
+  listAgentFiles: (): Promise<AgentGroup[]> => ipcRenderer.invoke('agents:list'),
+  readAgentFile: (path: string): Promise<string> => ipcRenderer.invoke('agents:read', path),
+  saveAgentFile: (path: string, content: string): Promise<void> => ipcRenderer.invoke('agents:save', path, content),
+  listPlans: (): Promise<PlanInfo[]> => ipcRenderer.invoke('plans:list'),
+  readPlan: (file: string): Promise<string> => ipcRenderer.invoke('plans:read', file),
+  getLimits: (): Promise<Limits | null> => ipcRenderer.invoke('limits:get'),
+  isGitRepo: (path: string): Promise<boolean> => ipcRenderer.invoke('git:isRepo', path),
+  createWorktree: (projectId: string, sessionId: string): Promise<Worktree> => ipcRenderer.invoke('worktree:create', projectId, sessionId),
+  getWorktreeStatus: (ids: string[]): Promise<Record<string, WorktreeStatus>> => ipcRenderer.invoke('worktree:status', ids),
+  removeWorktree: (sessionId: string, force: boolean): Promise<void> => ipcRenderer.invoke('worktree:remove', sessionId, force),
+  listWorktrees: (projectId: string): Promise<ProjectWorktree[]> => ipcRenderer.invoke('worktree:list', projectId),
+  reveal: (path: string): Promise<string> => ipcRenderer.invoke('shell:reveal', path),
+  runSchedule: (id: string) => ipcRenderer.invoke('schedule:run', id),
+  setVoiceActive: (id: string, on: boolean): Promise<void> => ipcRenderer.invoke('voice:active', id, on),
+  getDictation: (): Promise<Dictation> => ipcRenderer.invoke('voice:dictation'),
+  listVoices: (): Promise<string[]> => ipcRenderer.invoke('voice:list'),
+  speak: (text: string, voice: string, rate: number): Promise<boolean> => ipcRenderer.invoke('voice:speak', text, voice, rate),
+  stopSpeaking: () => ipcRenderer.send('voice:stop'),
+  onVoiceEvent: (cb: (id: string, e: VoiceEvent) => void) => on('voice:event', cb),
+  onPtyData: (cb: (id: string, d: string) => void) => on('pty:data', cb),
+  onPtyStarted: (cb: (id: string) => void) => on('pty:started', cb),
+  onPtyExit: (cb: (id: string) => void) => on('pty:exit', cb),
+  onStoreChanged: (cb: () => void) => on('store:changed', cb)
+}
+
+contextBridge.exposeInMainWorld('api', api)
+export type Api = typeof api

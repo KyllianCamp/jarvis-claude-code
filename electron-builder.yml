@@ -1,0 +1,26 @@
+appId: com.example.orbit
+productName: Orbit
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**
+  - package.json
+asar: true
+# node-pty est un module natif : il doit être hors de l'archive asar pour pouvoir être chargé.
+asarUnpack:
+  - node_modules/node-pty/**
+npmRebuild: true
+mac:
+  category: public.app-category.developer-tools
+  icon: build/icon.icns
+  # Sans cette clé, macOS refuse le micro sans demander : nécessaire pour la dictée /voice de Claude Code.
+  extendInfo:
+    NSMicrophoneUsageDescription: Orbit utilise le micro pour la dictée et les conversations vocales avec Claude Code.
+  target:
+    - target: dir
+      arch: arm64
+  # Pas de certificat Apple Developer : signature ad hoc (suffisante pour un usage local).
+  identity: '-'
+  hardenedRuntime: false
+  gatekeeperAssess: false

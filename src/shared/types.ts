@@ -1,0 +1,123 @@
+export const STATUSES = [
+  { id: 'todo', label: 'À faire', color: '#8b8f98' },
+  { id: 'in_progress', label: 'En cours', color: '#3b82f6' },
+  { id: 'code_review', label: 'Code review', color: '#a855f7' },
+  { id: 'blocked', label: 'Bloqué', color: '#ef4444' },
+  { id: 'done', label: 'Terminé', color: '#22c55e' }
+] as const
+
+export type StatusId = (typeof STATUSES)[number]['id']
+
+export interface Project {
+  id: string
+  name: string
+  path: string
+  autoWorktree?: boolean // chaque nouvelle discussion démarre dans son propre worktree git
+}
+
+export interface Worktree {
+  path: string // dossier du worktree, cwd de Claude
+  branch: string // branche créée pour la discussion
+  base: string // branche (ou commit) de départ, référence pour l'avance/retard
+}
+
+export interface WorktreeStatus {
+  exists: boolean // false si le dossier a été supprimé
+  branch: string // branche actuellement extraite
+  changed: number // fichiers modifiés non commités
+  ahead: number // commits en avance sur la base
+  behind: number // commits en retard sur la base
+}
+
+export interface ProjectWorktree {
+  path: string
+  branch: string
+  main: boolean // dépôt principal
+  sessionId?: string // discussion Orbit liée
+}
+
+export interface Session {
+  id: string // également utilisé comme --session-id côté Claude Code
+  projectId: string
+  title: string
+  autoTitled?: boolean // titre posé automatiquement depuis le contenu ; renommer à la main le désactive
+  status: StatusId
+  started: boolean // true une fois lancée => reprise via --resume
+  tickets?: string[] // tickets Jira liés (ex. ABC-123) ; absent = clés détectées dans le titre
+  jiraKey?: string // ancien format (un seul ticket), lu comme repli
+  archived?: boolean // archivée (supprimée par l'utilisateur ou importée de Switchboard comme archivée)
+  archivedAt?: number // date d'archivage ; l'entrée est supprimée définitivement 15 jours après
+  worktree?: Worktree // discussion isolée dans un worktree git (Claude y est lancé)
+  createdAt: number
+}
+
+export interface Schedule {
+  id: string
+  projectId: string
+  name: string
+  prompt: string
+  kind: 'interval' | 'daily'
+  everyMinutes: number // si kind = interval
+  dailyAt: string // "HH:MM" si kind = daily
+  enabled: boolean
+  lastRun?: number
+  lastOutput?: string
+}
+
+export interface Store {
+  projects: Project[]
+  sessions: Session[]
+  schedules: Schedule[]
+}
+
+export interface Usage {
+  input: number
+  output: number
+  cacheRead: number
+  cacheWrite: number
+  context: number // taille du contexte au dernier message
+  messages: number
+  model: string
+}
+
+export interface LimitWindow {
+  pct: number // 0-100
+  resetsAt: number // epoch en secondes
+}
+
+export interface Limits {
+  fiveHour: LimitWindow | null
+  sevenDay: LimitWindow | null
+}
+
+export interface PlanInfo {
+  file: string
+  title: string
+  mtime: number
+}
+
+// Événement d'une discussion en conversation vocale, transmis par les hooks de Claude Code.
+export interface VoiceEvent {
+  kind: 'prompt' | 'reply' | 'error' | 'permission' // message parti | réponse prête | échec | accord demandé à l'écran
+  text?: string // réponse, erreur ou question posée
+  tool?: string // outil concerné par la demande d'autorisation
+}
+
+// Réglage de la dictée /voice de Claude Code.
+export interface Dictation {
+  enabled: boolean
+  mode: 'hold' | 'tap' // maintenir Espace | appuyer une fois pour démarrer, une fois pour arrêter
+}
+
+export interface AgentFile {
+  path: string // chemin absolu
+  name: string // nom du fichier
+  where: string // emplacement lisible (ex. « .claude/agents »)
+  mtime: number
+}
+
+export interface AgentGroup {
+  id: string
+  label: string // « Global » ou nom du projet
+  files: AgentFile[]
+}

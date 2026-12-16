@@ -1,0 +1,149 @@
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { join } from 'path'
+
+import { loadStore, getStore, saveStore } from './store'
+import { openSession, writePty, resizePty, closePty, killAll, runningPtys } from './pty'
+import { readLimits, setupStatusline } from './limits'
+import { listVoices, readDictation, setupVoice, setVoiceActive, speak, stopSpeaking, watchVoice } from './voice'
+import { searchSessions } from './search'
+import { importAll, importSessions } from './import'
+import { listPlans, readPlan } from './plans'
+import { lastMessageTime } from './lastmessage'
+import { sessionTranscript } from './usage'
+import { createWorktree, isGitRepo, listProjectWorktrees, removeWorktree, worktreeStatuses } from './worktrees'
+import { readUsage } from './usage'
+import { listAgentFiles, readAgentFile, saveAgentFile } from './agentfiles'
+import { autoTitles } from './titles'
+import { runSchedule, startScheduler } from './scheduler'
+import type { Store } from '../shared/types'
+
+const ARCHIVE_TTL_MS = 15 * 24 * 3600 * 1000
+const APP_NAME = 'Orbit'
+const ICON = join(__dirname, '../../build/icon.png')
+
+// Garde le dossier de données historique (store.json) malgré le changement de nom.
+app.setPath('userData', join(app.getPath('appData'), 'multitask'))
+app.setName(APP_NAME)
+
+
+let win: BrowserWindow | null = null
+
+// Supprime définitivement les discussions archivées depuis plus de 15 jours (l'entrée Orbit seulement :
+// le transcript Claude Code dans ~/.claude reste intact). Une archive sans date (import Switchboard) démarre son délai ici.
+function purgeArchived() {
+  const cur = getStore()
+  const now = Date.now()
+  let changed = false
+  const sessions = cur.sessions.flatMap((s) => {
+    if (!s.archived) return [s]
+    if (!s.archivedAt) {
+      changed = true
+      return [{ ...s, archivedAt: now }]
+    }
+    if (now - s.archivedAt < ARCHIVE_TTL_MS) return [s]
+    changed = true
+    closePty(s.id)
+    return []
+  })
+  if (!changed) return
+  saveStore({ ...cur, sessions })
+  if (win && !win.isDestroyed()) win.webContents.send('store:changed')
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1400,
+    height: 900,
+    title: APP_NAME,
+    icon: app.isPackaged ? undefined : ICON,
+    titleBarStyle: 'hiddenInset',
+    backgroundColor: '#14151a',
+    webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: false }
+  })
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  if (process.env['ELECTRON_RENDERER_URL']) win.loadURL(process.env['ELECTRON_RENDERER_URL'])
+  else win.loadFile(join(__dirname, '../renderer/index.html'))
+  startScheduler(win)
+  win.on('closed', () => {
+    killAll()
+    stopSpeaking()
+    win = null
+  })
+}
+
+app.whenReady().then(() => {
+  // Packagée, l'icône vient du bundle (icon.icns) ; ce chemin ne sert qu'en développement.
+  if (process.platform === 'darwin' && !app.isPackaged) app.dock?.setIcon(ICON)
+  loadStore()
+  setupVoice()
+  setupStatusline()
+  watchVoice(() => win)
+
+  ipcMain.handle('store:get', () => getStore())
+  ipcMain.handle('store:save', (_e, s: Store) => saveStore(s))
+  ipcMain.handle('dialog:folder', async () => {
+    const r = await dialog.showOpenDialog({ properties: ['openDirectory'] })
+    return r.canceled ? null : r.filePaths[0]
+  })
+  ipcMain.handle('pty:open', (_e, id: string, cols: number, rows: number) => openSession(win!, id, cols, rows))
+  ipcMain.on('pty:write', (_e, id: string, d: string) => writePty(id, d))
+  ipcMain.on('pty:resize', (_e, id: string, c: number, r: number) => resizePty(id, c, r))
+  ipcMain.on('pty:close', (_e, id: string) => closePty(id))
+  ipcMain.handle('pty:running', () => runningPtys())
+  ipcMain.handle('voice:active', (_e, id: string, on: boolean) => setVoiceActive(id, on))
+  ipcMain.handle('voice:dictation', () => readDictation())
+  ipcMain.handle('voice:list', () => listVoices())
+  ipcMain.handle('voice:speak', (_e, text: string, voice: string, rate: number) => speak(text, voice, rate))
+  ipcMain.on('voice:stop', () => stopSpeaking())
+  ipcMain.handle('usage:get', (_e, ids: string[]) => Object.fromEntries(ids.map((id) => [id, readUsage(id)])))
+  ipcMain.handle('sessions:import', (_e, projectId: string) => importSessions(projectId))
+  ipcMain.handle('sessions:importAll', () => importAll())
+  ipcMain.handle('sessions:search', (_e, q: string) => searchSessions(q))
+  // Dernière activité de chaque discussion = horodatage de son dernier message.
+  ipcMain.handle('sessions:mtimes', async () => {
+    const { sessions, projects } = getStore()
+    const out: Record<string, number> = {}
+    await Promise.all(
+      sessions.map(async (s) => {
+        const p = projects.find((x) => x.id === s.projectId)
+        if (!p) return
+        try {
+          const t = await lastMessageTime(sessionTranscript(s, p))
+          if (t !== null) out[s.id] = t
+        } catch {
+          /* pas encore de transcript */
+        }
+      })
+    )
+    return out
+  })
+  ipcMain.handle('sessions:autoTitles', (_e, ids: string[]) => autoTitles(ids))
+  ipcMain.handle('agents:list', () => listAgentFiles())
+  ipcMain.handle('agents:read', (_e, path: string) => readAgentFile(path))
+  ipcMain.handle('agents:save', (_e, path: string, content: string) => saveAgentFile(path, content))
+  ipcMain.handle('plans:list', () => listPlans())
+  ipcMain.handle('plans:read', (_e, file: string) => readPlan(file))
+  ipcMain.handle('limits:get', () => readLimits())
+  ipcMain.handle('git:isRepo', (_e, path: string) => isGitRepo(path))
+  ipcMain.handle('worktree:create', (_e, projectId: string, sessionId: string) => createWorktree(projectId, sessionId))
+  ipcMain.handle('worktree:status', (_e, ids: string[]) => worktreeStatuses(ids))
+  ipcMain.handle('worktree:remove', (_e, sessionId: string, force: boolean) => removeWorktree(sessionId, force))
+  ipcMain.handle('worktree:list', (_e, projectId: string) => listProjectWorktrees(projectId))
+  ipcMain.handle('shell:reveal', (_e, path: string) => shell.openPath(path))
+  ipcMain.handle('schedule:run', (_e, id: string) => runSchedule(win, id))
+
+  createWindow()
+  purgeArchived()
+  // L'app reste souvent ouverte plusieurs jours : on revérifie régulièrement.
+  setInterval(purgeArchived, 3600 * 1000)
+  app.on('activate', () => BrowserWindow.getAllWindows().length === 0 && createWindow())
+})
+
+app.on('before-quit', () => {
+  killAll()
+  stopSpeaking()
+})
+app.on('window-all-closed', () => process.platform !== 'darwin' && app.quit())
