@@ -13,6 +13,8 @@ export function SessionHeader({
   worktreeStatus,
   onRevealWorktree,
   onRemoveWorktree,
+  changesShown,
+  onChanges,
   talking,
   onTalk,
   onClose,
@@ -27,6 +29,8 @@ export function SessionHeader({
   worktreeStatus?: WorktreeStatus
   onRevealWorktree: (path: string) => void
   onRemoveWorktree: () => void
+  changesShown: boolean
+  onChanges: () => void
   talking: boolean // conversation vocale en cours
   onTalk: () => void
   onClose: () => void
@@ -72,7 +76,7 @@ export function SessionHeader({
           title={`Worktree : ${session.worktree.path}\nBase : ${session.worktree.base}`}
         >
           <span>
-            ⑂ {worktreeStatus?.exists ? worktreeStatus.branch : session.worktree.branch}
+            {session.worktree.repo && `${session.worktree.repo.split('/').pop()} `}⑂ {worktreeStatus?.exists ? worktreeStatus.branch : session.worktree.branch}
             <span className="muted"> {worktreeSummary(worktreeStatus)}</span>
           </span>
           {worktreeStatus?.exists !== false && (
@@ -109,6 +113,9 @@ export function SessionHeader({
           if (e.key === 'Escape') setAdd('')
         }}
       />
+      <button className={'sh-changes' + (changesShown ? ' on' : '')} title="Voir les fichiers modifiés et créer la pull request (⌘D)" onClick={onChanges}>
+        Modifications
+      </button>
       {isOpen && (
         <button
           className={'sh-talk' + (talking ? ' on' : '')}

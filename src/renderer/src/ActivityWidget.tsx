@@ -19,12 +19,17 @@ export function LimitsWidget() {
 
   useEffect(() => {
     const tick = () => {
+      if (document.hidden) return
       setNow(Date.now())
       window.api.getLimits().then(setLimits)
     }
     tick()
     const t = setInterval(tick, 15_000)
-    return () => clearInterval(t)
+    document.addEventListener('visibilitychange', tick)
+    return () => {
+      clearInterval(t)
+      document.removeEventListener('visibilitychange', tick)
+    }
   }, [])
 
   const row = (label: string, w: LimitWindow | null | undefined) => {

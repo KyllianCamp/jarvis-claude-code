@@ -16,7 +16,7 @@ export function WorktreeBadge({ wt, st }: { wt: Worktree; st?: WorktreeStatus })
   const summary = worktreeSummary(st)
   return (
     <span className={'wt-badge' + (st && !st.exists ? ' gone' : '')} title={`${wt.path}\nBase : ${wt.base}`}>
-      {' · '}⑂ {branch}
+      {' · '}{wt.repo && `${wt.repo.split('/').pop()} `}⑂ {branch}
       {summary && <span className="wt-summary"> {summary}</span>}
     </span>
   )

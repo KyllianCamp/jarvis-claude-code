@@ -9,6 +9,7 @@ export interface Worktree {
   path: string // dossier du worktree, cwd de Claude
   branch: string // branche créée pour la discussion
   base: string // branche (ou commit) de départ, référence pour l'avance/retard
+  repo?: string // dépôt d'origine, quand le projet est un dossier de plusieurs dépôts
 }
 
 export interface WorktreeStatus {
@@ -23,7 +24,9 @@ export interface ProjectWorktree {
   path: string
   branch: string
   main: boolean // dépôt principal
-  sessionId?: string // discussion Orbit liée
+  base: string // branche du dépôt principal
+  repo?: string // dépôt d'origine, quand le projet en contient plusieurs
+  sessionId?: string // discussion Jarvis liée
 }
 
 export interface Session {
@@ -94,6 +97,29 @@ export interface SearchHit {
   match: string
   after: string
 }
+
+// Fichier modifié par rapport à la branche de base.
+export interface FileChange {
+  path: string // relatif au dépôt
+  kind: 'added' | 'modified' | 'deleted' | 'untracked'
+  added: number // lignes
+  removed: number
+}
+
+export interface RepoChanges {
+  path: string
+  name: string
+  branch: string
+  base: string // branche de comparaison
+  bases: string[] // branches proposées comme base
+  files: FileChange[]
+  uncommitted: number
+  commits: string[] // titres des commits absents de la base, du plus ancien au plus récent
+  web?: string // adresse du dépôt sur la forge
+}
+
+// Commandes du menu de l'application, exécutées par l'interface.
+export type MenuAction = 'new' | 'search' | 'settings' | 'next' | 'previous' | 'waiting' | 'changes' | 'close' | 'nav'
 
 // Réglage de la dictée /voice de Claude Code.
 export interface Dictation {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { type Activities, type AgentGroup, type PlanInfo, type Project, type Schedule, type Session, type Store, type ProjectWorktree, type SearchHit, type Worktree, type WorktreeStatus } from '../../shared/types'
+import { type Activities, type AgentGroup, type MenuAction, type PlanInfo, type Project, type Schedule, type Session, type Store, type ProjectWorktree, type SearchHit, type Worktree, type WorktreeStatus } from '../../shared/types'
 import { Terminal, terminals } from './Terminal'
 import { VoiceBar } from './VoiceBar'
 import { VoiceConversation, type VoiceState } from './voice/conversation'
@@ -11,6 +11,7 @@ import { SessionHeader } from './SessionHeader'
 import { ActivityDot, ActivityLabel, needsYou, shownState } from './activity'
 import { keysIn, openTicket, ticketsOf } from './tickets'
 import { LimitsWidget } from './ActivityWidget'
+import { Changes } from './Changes'
 import { Settings, useTheme } from './Settings'
 import { WorktreeBadge } from './Worktree'
 
@@ -56,9 +57,10 @@ export function App() {
   const [now, setNow] = useState(Date.now())
   const [showArchived, setShowArchived] = useState(false) // liste des discussions archivées
   const [wtStatus, setWtStatus] = useState<Record<string, WorktreeStatus>>({}) // état git des worktrees des discussions
-  const [repos, setRepos] = useState<Record<string, boolean>>({}) // projets qui sont des dépôts git
+  const [repos, setRepos] = useState<Record<string, string[]>>({}) // dépôts git par projet : lui-même, ou ceux qu'il contient
+  const [changesId, setChangesId] = useState<string | null>(null) // discussion dont on affiche les modifications
+  const searchRef = useRef<HTMLInputElement>(null)
   const [otherWts, setOtherWts] = useState<ProjectWorktree[]>([]) // worktrees du projet sans discussion liée
-  const [mainBranch, setMainBranch] = useState('') // branche du dépôt principal, base des worktrees repris
   const [creating, setCreating] = useState(false) // création d'un worktree en cours
 
   useEffect(() => {
@@ -158,6 +160,7 @@ export function App() {
 
   useEffect(() => {
     const tick = () => {
+      if (document.hidden) return // fenêtre masquée : rien à rafraîchir
       setNow(Date.now())
       window.api.getMtimes().then(setMtimes)
       syncTitles()
@@ -166,7 +169,11 @@ export function App() {
     }
     tick()
     const t = setInterval(tick, 15_000)
-    return () => clearInterval(t)
+    document.addEventListener('visibilitychange', tick)
+    return () => {
+      clearInterval(t)
+      document.removeEventListener('visibilitychange', tick)
+    }
   }, [store.sessions.length])
 
   useEffect(() => {
@@ -176,16 +183,20 @@ export function App() {
 
   // Dépôt git ? (active les worktrees) + worktrees existants du projet qui ne sont liés à aucune discussion.
   const refreshWorktrees = () => {
-    if (!projectId) return setOtherWts([])
+    if (!projectId) {
+      setOtherWts([])
+      return
+    }
     const pid = projectId
-    const path = storeRef.current.projects.find((p) => p.id === pid)?.path
-    if (path) window.api.isGitRepo(path).then((ok) => setRepos((r) => ({ ...r, [pid]: ok })))
+    let stale = false // changement de projet pendant la lecture
+    window.api.getRepos(pid).then((list) => setRepos((r) => ({ ...r, [pid]: list })))
     window.api.listWorktrees(pid).then((list) => {
-      setMainBranch(list.find((w) => w.main)?.branch ?? '')
+      if (stale) return
       setOtherWts(list.filter((w) => !w.main && !storeRef.current.sessions.some((s) => s.worktree?.path === w.path)))
     })
+    return () => void (stale = true)
   }
-  useEffect(refreshWorktrees, [projectId, store.sessions.length])
+  useEffect(() => refreshWorktrees() || undefined, [projectId, store.sessions.length])
 
   const lastActivity = (s: Session) => mtimes[s.id] ?? s.createdAt
 
@@ -233,15 +244,15 @@ export function App() {
   }
 
   // Nouvelle discussion, isolée dans un worktree git si demandé (par défaut : réglage « Worktree auto » du projet).
-  // `existing` reprend un worktree déjà présent sur le disque au lieu d'en créer un.
-  const addSession = async (inWorktree = !!project?.autoWorktree, existing?: Worktree) => {
+  // `existing` reprend un worktree déjà présent sur le disque ; `repo` choisit le dépôt si le projet en contient plusieurs.
+  const addSession = async (inWorktree = isRepo && !!project?.autoWorktree, existing?: Worktree, repo?: string) => {
     if (!projectId || creating) return
     const id = uuid()
     let worktree = existing
     if (inWorktree && !worktree) {
       setCreating(true)
       try {
-        worktree = await window.api.createWorktree(projectId, id)
+        worktree = await window.api.createWorktree(projectId, id, repo)
       } catch (e: any) {
         return alert(`Impossible de créer le worktree :\n${e.message ?? e}`)
       } finally {
@@ -340,7 +351,8 @@ export function App() {
   }
 
   const project = store.projects.find((p) => p.id === projectId)
-  const isRepo = !!projectId && !!repos[projectId]
+  const projectRepos = (projectId && repos[projectId]) || []
+  const isRepo = !!project && projectRepos.includes(project.path)
   const q = query.trim().toLowerCase()
   const live = store.sessions.filter((s) => !s.archived)
   const archivedAll = store.sessions.filter((s) => s.archived)
@@ -356,6 +368,34 @@ export function App() {
   const countOf = (pid: string) => live.filter((s) => s.projectId === pid).length
   const waitingOf = (pid: string) => live.filter((s) => s.projectId === pid && needsYou(s.id, activities)).length
   const openCountOf = (pid: string) => live.filter((s) => s.projectId === pid && running.has(s.id)).length
+
+  // Discussions ouvertes dans l'ordre des projets puis de la liste, pour passer de l'une à l'autre au clavier.
+  const openOrder = store.projects.flatMap((p) =>
+    live.filter((s) => s.projectId === p.id && running.has(s.id)).sort((a, b) => b.createdAt - a.createdAt)
+  )
+  const step = (list: Session[], by: number) => {
+    const i = list.findIndex((s) => s.id === activeId)
+    const next = list[i === -1 ? 0 : (i + by + list.length) % list.length]
+    if (next) revealSession(next.id)
+  }
+  const onMenu = (action: MenuAction) => {
+    const active = view === 'sessions' ? activeId : null
+    if (action === 'settings') setShowSettings(true)
+    else if (action === 'nav') toggleNav()
+    else if (action === 'search') {
+      if (navCollapsed) toggleNav()
+      setTimeout(() => searchRef.current?.select())
+    } else if (action === 'new') {
+      if (project && confirmLeaveAgentFile()) addSession()
+    } else if (action === 'next') step(openOrder, 1)
+    else if (action === 'previous') step(openOrder, -1)
+    else if (action === 'waiting') step(openOrder.filter((s) => needsYou(s.id, activities)), 1)
+    else if (action === 'changes' && active) setChangesId(changesId === active ? null : active)
+    else if (action === 'close' && active && running.has(active)) closeSession(active)
+  }
+  const menuRef = useRef(onMenu)
+  menuRef.current = onMenu
+  useEffect(() => window.api.onMenu((a) => menuRef.current(a)), [])
 
   const tabs = (
     <div className="tabs">
@@ -417,10 +457,14 @@ export function App() {
         </div>
         <div className="search">
           <input
+            ref={searchRef}
             placeholder="Rechercher dans toutes les discussions…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setQuery('')
+              if (e.key === 'Enter' && results[0]) revealSession(results[0].id)
+            }}
           />
           {query && <button className="icon" onClick={() => setQuery('')}>×</button>}
         </div>
@@ -516,7 +560,7 @@ export function App() {
                   {isRepo && (
                     <button
                       className={project.autoWorktree ? 'primary' : ''}
-                      title="Chaque nouvelle discussion démarre dans son propre worktree git (branche orbit/…)"
+                      title="Chaque nouvelle discussion démarre dans son propre worktree git (branche jarvis/…)"
                       onClick={() => update({ projects: store.projects.map((p) => (p.id === projectId ? { ...p, autoWorktree: !p.autoWorktree } : p)) })}
                     >
                       ⑂ Worktree auto
@@ -546,6 +590,18 @@ export function App() {
                         {project.autoWorktree ? 'sans ⑂' : '+ ⑂'}
                       </button>
                     )}
+                    {!isRepo && projectRepos.length > 0 && (
+                      <select
+                        className="new-alt"
+                        value=""
+                        disabled={creating}
+                        title="Nouvelle discussion dans un worktree du dépôt choisi"
+                        onChange={(e) => addSession(true, undefined, e.target.value)}
+                      >
+                        <option value="" disabled>+ ⑂</option>
+                        {projectRepos.map((r) => <option key={r} value={r}>{r.split('/').pop()}</option>)}
+                      </select>
+                    )}
                   </div>
                 )}
                 {!showArchived && otherWts.length > 0 && (
@@ -557,10 +613,10 @@ export function App() {
                         className="other-wt"
                         title={`${w.path}\nCliquer pour ouvrir une discussion dans ce worktree`}
                         onClick={() =>
-                          addSession(true, { path: w.path, branch: w.branch, base: mainBranch || w.branch })
+                          addSession(true, { path: w.path, branch: w.branch, base: w.base, ...(w.repo && { repo: w.repo }) })
                         }
                       >
-                        <span className="wt-branch">⑂ {w.branch}</span>
+                        <span className="wt-branch">{w.repo && `${w.repo.split('/').pop()} `}⑂ {w.branch}</span>
                         <span className="muted wt-path">{w.path.replace(/^\/Users\/[^/]+/, '~')}</span>
                       </div>
                     ))}
@@ -677,6 +733,8 @@ export function App() {
             worktreeStatus={wtStatus[activeId]}
             onRevealWorktree={(path) => window.api.reveal(path)}
             onRemoveWorktree={() => confirm('Supprimer le dossier du worktree ? La branche est conservée et la discussion le recréera si vous la rouvrez.') && dropWorktree(activeId)}
+            changesShown={changesId === activeId}
+            onChanges={() => setChangesId(changesId === activeId ? null : activeId)}
             talking={voiceId === activeId}
             onTalk={() => toggleTalk(activeId)}
             onClose={() => closeSession(activeId)}
@@ -686,6 +744,17 @@ export function App() {
             onRemoveTicket={(key) => {
               const cur = store.sessions.find((x) => x.id === activeId)!
               setTickets(activeId, ticketsOf(cur).filter((k) => k !== key))
+            }}
+          />
+        )}
+        {view === 'sessions' && activeId && changesId === activeId && (
+          <Changes
+            key={activeId}
+            session={store.sessions.find((x) => x.id === activeId)!}
+            isOpen={running.has(activeId)}
+            onClose={() => {
+              setChangesId(null)
+              terminals.get(activeId)?.focus()
             }}
           />
         )}

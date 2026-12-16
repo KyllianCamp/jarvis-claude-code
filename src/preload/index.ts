@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { Activities, AgentGroup, ClaudeEvent, Dictation, Limits, PlanInfo, ProjectWorktree, SearchHit, Store, Worktree, WorktreeStatus } from '../shared/types'
+import type { Activities, AgentGroup, ClaudeEvent, Dictation, Limits, MenuAction, PlanInfo, ProjectWorktree, RepoChanges, SearchHit, Store, Worktree, WorktreeStatus } from '../shared/types'
 
 const on = (channel: string, cb: (...a: any[]) => void) => {
   const h = (_e: unknown, ...a: any[]) => cb(...a)
@@ -26,8 +26,14 @@ const api = {
   listPlans: (): Promise<PlanInfo[]> => ipcRenderer.invoke('plans:list'),
   readPlan: (file: string): Promise<string> => ipcRenderer.invoke('plans:read', file),
   getLimits: (): Promise<Limits | null> => ipcRenderer.invoke('limits:get'),
-  isGitRepo: (path: string): Promise<boolean> => ipcRenderer.invoke('git:isRepo', path),
-  createWorktree: (projectId: string, sessionId: string): Promise<Worktree> => ipcRenderer.invoke('worktree:create', projectId, sessionId),
+  getRepos: (projectId: string): Promise<string[]> => ipcRenderer.invoke('git:repos', projectId),
+  listChanges: (id: string, bases: Record<string, string>): Promise<RepoChanges[]> => ipcRenderer.invoke('changes:list', id, bases),
+  fileDiff: (id: string, repo: string, base: string, file: string): Promise<string> => ipcRenderer.invoke('changes:diff', id, repo, base, file),
+  pushForPullRequest: (id: string, repo: string, base: string, title: string, body: string): Promise<string> =>
+    ipcRenderer.invoke('changes:push', id, repo, base, title, body),
+  onMenu: (cb: (action: MenuAction) => void) => on('menu:action', cb),
+  createWorktree: (projectId: string, sessionId: string, repo?: string): Promise<Worktree> =>
+    ipcRenderer.invoke('worktree:create', projectId, sessionId, repo),
   getWorktreeStatus: (ids: string[]): Promise<Record<string, WorktreeStatus>> => ipcRenderer.invoke('worktree:status', ids),
   removeWorktree: (sessionId: string, force: boolean): Promise<void> => ipcRenderer.invoke('worktree:remove', sessionId, force),
   listWorktrees: (projectId: string): Promise<ProjectWorktree[]> => ipcRenderer.invoke('worktree:list', projectId),

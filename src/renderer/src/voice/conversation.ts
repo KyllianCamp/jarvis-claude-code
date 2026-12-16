@@ -16,7 +16,7 @@ const NOTHING_HEARD_MS = 20_000 // le micro ne reste pas ouvert si personne ne p
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 // Enchaîne écoute → envoi → réponse lue → écoute, dans une discussion ouverte.
-// L'écoute passe par la dictée de Claude Code : Orbit simule la touche Espace et suit le texte reconnu à l'écran.
+// L'écoute passe par la dictée de Claude Code : Jarvis simule la touche Espace et suit le texte reconnu à l'écran.
 export class VoiceConversation {
   private run = 0 // change à chaque étape : une étape dépassée s'arrête d'elle-même
   // Arrête la dictée : pour envoyer, pour abandonner, ou parce que l'utilisateur s'est mis à écrire.

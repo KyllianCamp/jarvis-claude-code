@@ -1,5 +1,6 @@
 import { execFile } from 'child_process'
 import { existsSync } from 'fs'
+import { readdir } from 'fs/promises'
 import { homedir } from 'os'
 import { basename, join } from 'path'
 import { promisify } from 'util'
@@ -9,8 +10,8 @@ import type { ProjectWorktree, Worktree, WorktreeStatus } from '../shared/types'
 const run = promisify(execFile)
 const git = async (cwd: string, ...args: string[]) => (await run('git', ['-C', cwd, ...args], { maxBuffer: 8 << 20 })).stdout.trim()
 
-// Les worktrees créés par Orbit vivent hors du dépôt (rien à ignorer dans git, pas de surprise pour les outils du projet).
-export const WORKTREES_ROOT = join(homedir(), '.orbit', 'worktrees')
+// Les worktrees créés par Jarvis vivent hors du dépôt (rien à ignorer dans git, pas de surprise pour les outils du projet).
+export const WORKTREES_ROOT = join(homedir(), '.jarvis', 'worktrees')
 
 export async function isGitRepo(path: string): Promise<boolean> {
   try {
@@ -20,32 +21,51 @@ export async function isGitRepo(path: string): Promise<boolean> {
   }
 }
 
-// Crée un worktree sur une nouvelle branche `orbit/<id court>`, partant de la branche courante du projet.
-export async function createWorktree(projectId: string, sessionId: string): Promise<Worktree> {
+// Dépôts d'un dossier : lui-même, ou ceux qu'il contient directement (ex. un dossier de microservices).
+export async function gitRepos(path: string): Promise<string[]> {
+  if (await isGitRepo(path)) return [path]
+  const entries = await readdir(path, { withFileTypes: true }).catch(() => [])
+  return entries
+    .filter((e) => e.isDirectory() && existsSync(join(path, e.name, '.git')))
+    .map((e) => join(path, e.name))
+    .sort()
+}
+
+export const projectRepos = async (projectId: string): Promise<string[]> => {
+  const project = getStore().projects.find((p) => p.id === projectId)
+  return project ? gitRepos(project.path) : []
+}
+
+// Crée un worktree sur une nouvelle branche `jarvis/<id court>`, partant de la branche courante du dépôt.
+// `repo` : dépôt choisi, quand le projet en contient plusieurs.
+export async function createWorktree(projectId: string, sessionId: string, repo?: string): Promise<Worktree> {
   const project = getStore().projects.find((p) => p.id === projectId)
   if (!project) throw new Error('Projet introuvable')
-  if (!(await isGitRepo(project.path))) throw new Error(`« ${project.name} » n'est pas un dépôt git`)
+  const repos = await gitRepos(project.path)
+  const root = repo ?? project.path
+  if (!repos.includes(root)) throw new Error(`« ${basename(root)} » n'est pas un dépôt git`)
 
   const short = sessionId.slice(0, 8)
-  const branch = `orbit/${short}`
-  const path = join(WORKTREES_ROOT, `${basename(project.path)}-${projectId.slice(0, 6)}`, short)
-  let base = await git(project.path, 'rev-parse', '--abbrev-ref', 'HEAD')
-  if (base === 'HEAD') base = await git(project.path, 'rev-parse', 'HEAD') // HEAD détachée : on part du commit
-  await git(project.path, 'worktree', 'add', '-b', branch, path, base)
-  return { path, branch, base }
+  const branch = `jarvis/${short}`
+  const path = join(WORKTREES_ROOT, `${basename(root)}-${projectId.slice(0, 6)}`, short)
+  let base = await git(root, 'rev-parse', '--abbrev-ref', 'HEAD')
+  if (base === 'HEAD') base = await git(root, 'rev-parse', 'HEAD') // HEAD détachée : on part du commit
+  await git(root, 'worktree', 'add', '-b', branch, path, base)
+  return { path, branch, base, ...(root !== project.path && { repo: root }) }
 }
 
 // Recrée le dossier d'un worktree supprimé à partir de sa branche (ou de sa base si la branche a disparu),
 // pour pouvoir reprendre la discussion : Claude retrouve son transcript d'après ce dossier.
 export async function ensureWorktree(projectPath: string, wt: Worktree): Promise<void> {
   if (existsSync(wt.path)) return
-  await git(projectPath, 'worktree', 'prune').catch(() => undefined)
-  const hasBranch = await git(projectPath, 'rev-parse', '--verify', '--quiet', `refs/heads/${wt.branch}`).then(
+  const repo = wt.repo ?? projectPath
+  await git(repo, 'worktree', 'prune').catch(() => undefined)
+  const hasBranch = await git(repo, 'rev-parse', '--verify', '--quiet', `refs/heads/${wt.branch}`).then(
     () => true,
     () => false
   )
-  if (hasBranch) await git(projectPath, 'worktree', 'add', wt.path, wt.branch)
-  else await git(projectPath, 'worktree', 'add', '-b', wt.branch, wt.path, wt.base)
+  if (hasBranch) await git(repo, 'worktree', 'add', wt.path, wt.branch)
+  else await git(repo, 'worktree', 'add', '-b', wt.branch, wt.path, wt.base)
 }
 
 // État d'un worktree : branche réelle (Claude a pu en changer), fichiers modifiés, avance/retard sur la base.
@@ -86,26 +106,38 @@ export async function removeWorktree(sessionId: string, force: boolean): Promise
   const session = store.sessions.find((s) => s.id === sessionId)
   const project = session && store.projects.find((p) => p.id === session.projectId)
   if (!session?.worktree || !project) return
+  const repo = session.worktree.repo ?? project.path
   if (!existsSync(session.worktree.path)) {
-    await git(project.path, 'worktree', 'prune').catch(() => undefined)
+    await git(repo, 'worktree', 'prune').catch(() => undefined)
     return
   }
-  await git(project.path, 'worktree', 'remove', ...(force ? ['--force'] : []), session.worktree.path)
+  await git(repo, 'worktree', 'remove', ...(force ? ['--force'] : []), session.worktree.path)
 }
 
-// Tous les worktrees git d'un projet, y compris ceux créés hors d'Orbit (ex. `claude --worktree`).
+// Tous les worktrees git d'un projet, y compris ceux créés hors de Jarvis (ex. `claude --worktree`).
 export async function listProjectWorktrees(projectId: string): Promise<ProjectWorktree[]> {
-  const store = getStore()
-  const project = store.projects.find((p) => p.id === projectId)
-  if (!project || !(await isGitRepo(project.path))) return []
-  const raw = await git(project.path, 'worktree', 'list', '--porcelain')
-  const list: ProjectWorktree[] = []
-  for (const block of raw.split('\n\n')) {
-    const path = /^worktree (.+)$/m.exec(block)?.[1]
-    if (!path) continue
-    const branch = /^branch refs\/heads\/(.+)$/m.exec(block)?.[1] ?? '(détachée)'
-    const session = store.sessions.find((s) => s.worktree?.path === path)
-    list.push({ path, branch, main: list.length === 0, sessionId: session?.id })
-  }
-  return list
+  const { projects, sessions } = getStore()
+  const project = projects.find((p) => p.id === projectId)
+  if (!project) return []
+  const lists = await Promise.all(
+    (await gitRepos(project.path)).map(async (repo) => {
+      const raw = await git(repo, 'worktree', 'list', '--porcelain').catch(() => '')
+      const list: ProjectWorktree[] = []
+      for (const block of raw.split('\n\n')) {
+        const path = /^worktree (.+)$/m.exec(block)?.[1]
+        if (!path) continue
+        const branch = /^branch refs\/heads\/(.+)$/m.exec(block)?.[1] ?? '(détachée)'
+        list.push({
+          path,
+          branch,
+          main: list.length === 0,
+          base: list[0]?.branch ?? branch,
+          sessionId: sessions.find((s) => s.worktree?.path === path)?.id,
+          ...(repo !== project.path && { repo })
+        })
+      }
+      return list
+    })
+  )
+  return lists.flat()
 }

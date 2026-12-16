@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, unli
 import { join } from 'path'
 import type { ClaudeEvent } from '../shared/types'
 
-// Les hooks de Claude Code préviennent Orbit quand un message part, quand une réponse est prête ou quand une
+// Les hooks de Claude Code préviennent Jarvis quand un message part, quand une réponse est prête ou quand une
 // autorisation est demandée. Ils servent à l'état des discussions, aux notifications et à la conversation vocale.
 
 const dir = () => join(app.getPath('userData'), 'hooks')
@@ -16,7 +16,7 @@ Réponds comme à l'oral : quelques phrases courtes, l'essentiel d'abord, sans t
 N'énonce pas de chemins ni d'URL : dis plutôt qu'ils sont à l'écran. Le travail demandé, lui, reste inchangé.
 `
 
-// Hooks ajoutés au fichier --settings d'Orbit : ils se cumulent avec ceux de l'utilisateur.
+// Hooks ajoutés au fichier --settings de Jarvis : ils se cumulent avec ceux de l'utilisateur.
 export function claudeHooks() {
   const run = (arg = '') => [{ hooks: [{ type: 'command', command: `${JSON.stringify(script())} ${arg}`.trim(), timeout: 10 }] }]
   return { UserPromptSubmit: run('prompt'), Stop: run(), StopFailure: run(), PermissionRequest: run() }
@@ -31,12 +31,12 @@ export function setupHooks(): void {
   writeFileSync(
     script(),
     `#!/bin/sh
-# Généré par Orbit. ORBIT_SESSION est fourni par Orbit au lancement de Claude.
+# Généré par Jarvis. JARVIS_SESSION est fourni par Jarvis au lancement de Claude.
 d="${dir()}"
-[ -n "$ORBIT_SESSION" ] || exit 0
-f="$d/events/$ORBIT_SESSION.$$"
+[ -n "$JARVIS_SESSION" ] || exit 0
+f="$d/events/$JARVIS_SESSION.$$"
 cat > "$f.tmp" && mv "$f.tmp" "$f.json"
-if [ "$1" = prompt ] && [ -f "$d/voice/$ORBIT_SESSION" ]; then cat "$d/voice.txt"; fi
+if [ "$1" = prompt ] && [ -f "$d/voice/$JARVIS_SESSION" ]; then cat "$d/voice.txt"; fi
 exit 0
 `
   )

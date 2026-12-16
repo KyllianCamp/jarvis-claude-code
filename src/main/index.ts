@@ -12,14 +12,16 @@ import { importAll } from './import'
 import { listPlans, readPlan } from './plans'
 import { lastMessageTime } from './lastmessage'
 import { sessionTranscript } from './usage'
-import { createWorktree, isGitRepo, listProjectWorktrees, removeWorktree, worktreeStatuses } from './worktrees'
+import { createWorktree, listProjectWorktrees, projectRepos, removeWorktree, worktreeStatuses } from './worktrees'
+import { fileDiff, listChanges, pushForPullRequest } from './changes'
+import { setupMenu } from './menu'
 import { listAgentFiles, readAgentFile, saveAgentFile } from './agentfiles'
 import { autoTitles } from './titles'
 import { runSchedule, startScheduler } from './scheduler'
 import type { Store } from '../shared/types'
 
 const ARCHIVE_TTL_MS = 15 * 24 * 3600 * 1000
-const APP_NAME = 'Orbit'
+const APP_NAME = 'Jarvis'
 const ICON = join(__dirname, '../../build/icon.png')
 
 // Garde le dossier de données historique (store.json) malgré le changement de nom.
@@ -30,7 +32,7 @@ app.setName(APP_NAME)
 let win: BrowserWindow | null = null
 let quitting = false // fermeture réelle de l'app, et non de sa seule fenêtre
 
-// Supprime définitivement les discussions archivées depuis plus de 15 jours (l'entrée Orbit seulement :
+// Supprime définitivement les discussions archivées depuis plus de 15 jours (l'entrée Jarvis seulement :
 // le transcript Claude Code dans ~/.claude reste intact). Une archive sans date (import Switchboard) démarre son délai ici.
 function purgeArchived() {
   const cur = getStore()
@@ -93,6 +95,7 @@ app.whenReady().then(() => {
   const problem = loadStore()
   setupHooks()
   setupStatusline()
+  setupMenu(() => win)
   startActivity(() => win)
   watchHooks((id, e) => {
     onClaudeEvent(id, e)
@@ -150,8 +153,13 @@ app.whenReady().then(() => {
   ipcMain.handle('plans:list', () => listPlans())
   ipcMain.handle('plans:read', (_e, file: string) => readPlan(file))
   ipcMain.handle('limits:get', () => readLimits())
-  ipcMain.handle('git:isRepo', (_e, path: string) => isGitRepo(path))
-  ipcMain.handle('worktree:create', (_e, projectId: string, sessionId: string) => createWorktree(projectId, sessionId))
+  ipcMain.handle('git:repos', (_e, projectId: string) => projectRepos(projectId))
+  ipcMain.handle('changes:list', (_e, id: string, bases: Record<string, string>) => listChanges(id, bases))
+  ipcMain.handle('changes:diff', (_e, id: string, repo: string, base: string, file: string) => fileDiff(id, repo, base, file))
+  ipcMain.handle('changes:push', (_e, id: string, repo: string, base: string, title: string, body: string) =>
+    pushForPullRequest(id, repo, base, title, body)
+  )
+  ipcMain.handle('worktree:create', (_e, projectId: string, sessionId: string, repo?: string) => createWorktree(projectId, sessionId, repo))
   ipcMain.handle('worktree:status', (_e, ids: string[]) => worktreeStatuses(ids))
   ipcMain.handle('worktree:remove', (_e, sessionId: string, force: boolean) => removeWorktree(sessionId, force))
   ipcMain.handle('worktree:list', (_e, projectId: string) => listProjectWorktrees(projectId))
@@ -159,7 +167,7 @@ app.whenReady().then(() => {
   ipcMain.handle('schedule:run', (_e, id: string) => runSchedule(win, id))
 
   createWindow()
-  if (problem) dialog.showMessageBox(win!, { type: 'warning', message: 'Données d\'Orbit', detail: problem })
+  if (problem) dialog.showMessageBox(win!, { type: 'warning', message: 'Données de Jarvis', detail: problem })
   purgeArchived()
   // L'app reste souvent ouverte plusieurs jours : on revérifie régulièrement.
   setInterval(purgeArchived, 3600 * 1000)
@@ -174,7 +182,7 @@ app.on('before-quit', (e) => {
     const choice = dialog.showMessageBoxSync({
       type: 'question',
       message: open > 1 ? `${open} discussions sont ouvertes` : 'Une discussion est ouverte',
-      detail: 'Quitter Orbit arrête Claude. Vous pourrez les rouvrir et les reprendre ensuite.',
+      detail: 'Quitter Jarvis arrête Claude. Vous pourrez les rouvrir et les reprendre ensuite.',
       buttons: ['Quitter', 'Annuler'],
       defaultId: 0,
       cancelId: 1

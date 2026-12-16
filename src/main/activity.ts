@@ -5,8 +5,8 @@ import { getStore } from './store'
 // Ce que fait Claude dans chaque discussion ouverte, et ce que l'utilisateur n'a pas encore vu.
 const states = new Map<string, ActivityState>()
 const unread = new Set<string>()
-let viewed: string | null = null // discussion affichée dans Orbit
-let talking: string | null = null // conversation vocale : Orbit parle déjà, pas de notification en plus
+let viewed: string | null = null // discussion affichée dans Jarvis
+let talking: string | null = null // conversation vocale : Jarvis parle déjà, pas de notification en plus
 let getWin: () => BrowserWindow | null = () => null
 
 const isLooking = (id: string) => viewed === id && !!getWin()?.isVisible() && !!getWin()?.isFocused()
@@ -82,7 +82,7 @@ export function onClaudeEvent(id: string, e: ClaudeEvent) {
   if (!states.has(id)) return // discussion fermée entre-temps
   const alert = (body: string) => {
     if (isLooking(id) || talking === id) return
-    const title = getStore().sessions.find((s) => s.id === id)?.title ?? 'Orbit'
+    const title = getStore().sessions.find((s) => s.id === id)?.title ?? 'Jarvis'
     notify(title, body, () => getWin()?.webContents.send('session:open', id))
   }
   if (e.kind === 'prompt') set(id, 'working')

@@ -1,21 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#8a98ff"/>
-      <stop offset="1" stop-color="#9a5cf0"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f9b934"/>
+      <stop offset="1" stop-color="#ec9a0c"/>
     </linearGradient>
-    <radialGradient id="glow" cx="0.3" cy="0.2" r="0.9">
-      <stop offset="0" stop-color="#fff" stop-opacity="0.28"/>
-      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
-    </radialGradient>
   </defs>
   <rect x="100" y="100" width="824" height="824" rx="190" fill="url(#bg)"/>
-  <rect x="100" y="100" width="824" height="824" rx="190" fill="url(#glow)"/>
-  <g transform="translate(512 512)" fill="none" stroke="#fff" stroke-width="30" stroke-linecap="round">
-    <ellipse rx="300" ry="116" transform="rotate(-28)" opacity="0.95"/>
-    <ellipse rx="300" ry="116" transform="rotate(32)" opacity="0.5"/>
+  <!-- Trois alvéoles : deux discussions, et celle où Claude travaille. -->
+  <g transform="translate(100 112.400) scale(8.240)">
+    <g fill="#fff" stroke="#fff" stroke-width="2.400" stroke-linejoin="round">
+      <path d="M50 18.500l11.700 6.750v13.500L50 45.500l-11.700-6.750v-13.500z"/>
+      <path d="M35.200 44.100l11.700 6.750v13.500l-11.700 6.750-11.700-6.750v-13.500z" opacity=".72"/>
+    </g>
+    <path d="M64.800 44.100l11.700 6.750v13.500l-11.700 6.750-11.700-6.750v-13.500z" fill="#4a2c05" stroke="#4a2c05" stroke-width="2.400" stroke-linejoin="round"/>
   </g>
-  <circle cx="512" cy="512" r="104" fill="#fff"/>
-  <circle cx="768" cy="372" r="42" fill="#fff"/>
-  <circle cx="262" cy="640" r="30" fill="#fff" opacity="0.8"/>
 </svg>

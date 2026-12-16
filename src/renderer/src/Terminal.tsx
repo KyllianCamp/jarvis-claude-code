@@ -13,7 +13,7 @@ const THEMES = {
 export const terminals = new Map<string, XTerm>()
 
 export function Terminal({ sessionId, active, theme, talking }: { sessionId: string; active: boolean; theme: 'dark' | 'light'; talking: boolean }) {
-  // En conversation vocale, Orbit pilote déjà la dictée : Commande maintenue ne doit pas s'en mêler.
+  // En conversation vocale, Jarvis pilote déjà la dictée : Commande maintenue ne doit pas s'en mêler.
   const talkingRef = useRef(talking)
   talkingRef.current = talking
   const el = useRef<HTMLDivElement>(null)

@@ -4,7 +4,7 @@ import { homedir } from 'os'
 import { join } from 'path'
 import type { Dictation } from '../shared/types'
 
-// Conversation vocale : Claude Code sait écouter (/voice) mais pas parler. Orbit lit ses réponses à voix haute.
+// Conversation vocale : Claude Code sait écouter (/voice) mais pas parler. Jarvis lit ses réponses à voix haute.
 
 // Réglage /voice de l'utilisateur : le geste à simuler dépend du mode (maintenir ou appuyer).
 export function readDictation(): Dictation {

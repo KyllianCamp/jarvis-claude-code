@@ -44,7 +44,7 @@ export async function openSession(win: BrowserWindow, sessionId: string, cols: n
     cols,
     rows,
     cwd: sessionCwd(session, project),
-    env: cleanEnv({ ORBIT_SESSION: sessionId }) // identifie la discussion dans les hooks
+    env: cleanEnv({ JARVIS_SESSION: sessionId }) // identifie la discussion dans les hooks
   })
   ptys.set(sessionId, p)
 

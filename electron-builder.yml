@@ -1,5 +1,5 @@
-appId: com.example.orbit
-productName: Orbit
+appId: com.example.jarvis
+productName: Jarvis
 directories:
   output: release
   buildResources: build
@@ -16,7 +16,7 @@ mac:
   icon: build/icon.icns
   # Sans cette clé, macOS refuse le micro sans demander : nécessaire pour la dictée /voice de Claude Code.
   extendInfo:
-    NSMicrophoneUsageDescription: Orbit utilise le micro pour la dictée et les conversations vocales avec Claude Code.
+    NSMicrophoneUsageDescription: Jarvis utilise le micro pour la dictée et les conversations vocales avec Claude Code.
   target:
     - target: dir
       arch: arm64
