@@ -70,16 +70,6 @@ export interface Store {
   schedules: Schedule[]
 }
 
-export interface Usage {
-  input: number
-  output: number
-  cacheRead: number
-  cacheWrite: number
-  context: number // taille du contexte au dernier message
-  messages: number
-  model: string
-}
-
 export interface LimitWindow {
   pct: number // 0-100
   resetsAt: number // epoch en secondes
@@ -101,6 +91,14 @@ export interface VoiceEvent {
   kind: 'prompt' | 'reply' | 'error' | 'permission' // message parti | réponse prête | échec | accord demandé à l'écran
   text?: string // réponse, erreur ou question posée
   tool?: string // outil concerné par la demande d'autorisation
+}
+
+// Discussion dont le contenu correspond à la recherche, avec le passage trouvé.
+export interface SearchHit {
+  id: string
+  before: string
+  match: string
+  after: string
 }
 
 // Réglage de la dictée /voice de Claude Code.

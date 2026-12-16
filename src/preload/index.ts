@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { AgentGroup, Dictation, Limits, PlanInfo, ProjectWorktree, Store, Usage, VoiceEvent, Worktree, WorktreeStatus } from '../shared/types'
+import type { AgentGroup, Dictation, Limits, PlanInfo, ProjectWorktree, SearchHit, Store, VoiceEvent, Worktree, WorktreeStatus } from '../shared/types'
 
 const on = (channel: string, cb: (...a: any[]) => void) => {
   const h = (_e: unknown, ...a: any[]) => cb(...a)
@@ -16,10 +16,8 @@ const api = {
   resizePty: (id: string, c: number, r: number) => ipcRenderer.send('pty:resize', id, c, r),
   closePty: (id: string) => ipcRenderer.send('pty:close', id),
   getRunning: (): Promise<string[]> => ipcRenderer.invoke('pty:running'),
-  getUsage: (ids: string[]): Promise<Record<string, Usage | null>> => ipcRenderer.invoke('usage:get', ids),
-  importSessions: (projectId: string): Promise<number> => ipcRenderer.invoke('sessions:import', projectId),
   importAll: (): Promise<{ projects: number; sessions: number }> => ipcRenderer.invoke('sessions:importAll'),
-  searchSessions: (q: string): Promise<string[]> => ipcRenderer.invoke('sessions:search', q),
+  searchSessions: (q: string): Promise<SearchHit[]> => ipcRenderer.invoke('sessions:search', q),
   getMtimes: (): Promise<Record<string, number>> => ipcRenderer.invoke('sessions:mtimes'),
   getAutoTitles: (ids: string[]): Promise<Record<string, string>> => ipcRenderer.invoke('sessions:autoTitles', ids),
   listAgentFiles: (): Promise<AgentGroup[]> => ipcRenderer.invoke('agents:list'),

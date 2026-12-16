@@ -1,11 +1,11 @@
-import { access } from 'fs/promises'
-import { readdir, readFile, stat } from 'fs/promises'
+import { access, open, readdir, stat } from 'fs/promises'
 import { randomUUID } from 'crypto'
 import { basename, join } from 'path'
 import { execFile } from 'child_process'
 import { homedir } from 'os'
 import { promisify } from 'util'
 import { getStore, saveStore } from './store'
+import { eachLimited, forgetTranscript, readTranscript } from './transcripts'
 import { encode, projectDir } from './usage'
 import type { Session } from '../shared/types'
 
@@ -34,35 +34,8 @@ async function switchboardMeta(): Promise<Map<string, SwitchboardMeta>> {
   return out
 }
 
-const textOf = (content: unknown): string => {
-  if (typeof content === 'string') return content
-  if (Array.isArray(content)) return content.map((c) => (c?.type === 'text' ? c.text : '')).join(' ')
-  return ''
-}
-
-// Titre : renommage manuel > titre généré par Claude > premier message utilisateur.
-function titleOf(raw: string): string {
-  let custom = '', ai = '', first = ''
-  for (const line of raw.split('\n')) {
-    if (!line) continue
-    let d: any
-    try {
-      d = JSON.parse(line)
-    } catch {
-      continue
-    }
-    if (d.type === 'custom-title' && d.customTitle) custom = d.customTitle
-    else if (d.type === 'ai-title' && d.aiTitle) ai = d.aiTitle
-    else if (!first && d.type === 'user' && !d.isMeta) {
-      const t = textOf(d.message?.content).replace(/<[^>]+>[^<]*<\/[^>]+>/g, '').trim()
-      if (t) first = t.slice(0, 80)
-    }
-  }
-  return custom || ai || first || 'Conversation importée'
-}
-
 // Ajoute à un projet les conversations Claude Code déjà présentes dans ~/.claude/projects.
-export async function importSessions(projectId: string): Promise<number> {
+async function importSessions(projectId: string): Promise<number> {
   const project = getStore().projects.find((p) => p.id === projectId)
   if (!project) return 0
   const dir = projectDir(project.path)
@@ -76,22 +49,25 @@ export async function importSessions(projectId: string): Promise<number> {
   const meta = await switchboardMeta()
   const known = new Set(getStore().sessions.map((s) => s.id))
   const added: Session[] = []
-  for (const f of files) {
+  await eachLimited(files, async (f) => {
     const id = f.slice(0, -'.jsonl'.length)
-    if (known.has(id)) continue
-    const [raw, st] = await Promise.all([readFile(`${dir}/${f}`, 'utf8'), stat(`${dir}/${f}`)])
-    if (!raw.includes('"type":"user"')) continue // fichier sans vraie conversation
+    if (known.has(id)) return
+    const path = join(dir, f)
+    const [t, st] = await Promise.all([readTranscript(path), stat(path)])
+    forgetTranscript(path)
+    if (!t.hasUser) return // fichier sans vraie conversation
     const m = meta.get(id)
     added.push({
       id,
       projectId,
-      title: m?.name ?? titleOf(raw),
+      // Renommage manuel > titre généré par Claude > premier message.
+      title: m?.name ?? (t.custom || t.ai || t.first.slice(0, 80) || 'Conversation importée'),
       status: m?.archived ? 'done' : 'todo',
       archived: m?.archived,
       started: true,
       createdAt: st.mtimeMs
     })
-  }
+  })
   // Les discussions déjà importées reprennent aussi le nom donné dans Switchboard.
   const cur = getStore()
   const renamed = cur.sessions.map((s) => {
@@ -100,6 +76,17 @@ export async function importSessions(projectId: string): Promise<number> {
   })
   saveStore({ ...cur, sessions: [...renamed, ...added] })
   return added.length
+}
+
+// Dossier de travail d'une conversation : il figure dans les premières lignes, inutile de lire la suite.
+async function firstCwd(path: string): Promise<string> {
+  const fh = await open(path, 'r')
+  try {
+    const { buffer, bytesRead } = await fh.read(Buffer.alloc(256 * 1024), 0, 256 * 1024, 0)
+    return /"cwd":"([^"]+)"/.exec(buffer.toString('utf8', 0, bytesRead))?.[1] ?? ''
+  } finally {
+    await fh.close()
+  }
 }
 
 // Parcourt tout ~/.claude/projects : crée les projets manquants (dossier lu dans le champ cwd des
@@ -124,11 +111,8 @@ export async function importAll(): Promise<{ projects: number; sessions: number 
     }
     let path = ''
     for (const f of files) {
-      const m = /"cwd":"([^"]+)"/.exec(await readFile(join(root, d, f), 'utf8'))
-      if (m) {
-        path = m[1]
-        break
-      }
+      path = await firstCwd(join(root, d, f))
+      if (path) break
     }
     // Le chemin doit se réencoder exactement en nom de dossier et exister encore sur le disque.
     if (!path || encode(path) !== d) continue

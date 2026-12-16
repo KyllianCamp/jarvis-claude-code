@@ -270,3 +270,7 @@ main.talking .stop-btn { top: 100px; }
 .voice-setting { display: grid; gap: 6px; flex: none; width: 210px; }
 .voice-setting select { width: 100%; min-width: 0; }
 .voice-rate { display: flex; align-items: center; gap: 8px; } .voice-rate input { flex: 1; min-width: 0; padding: 0; }
+
+/* Passage trouvé dans une discussion */
+.result-excerpt { margin-top: 3px; font-size: 11px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.result-excerpt mark { background: #7c8cff33; color: var(--text); border-radius: 3px; padding: 0 1px; }

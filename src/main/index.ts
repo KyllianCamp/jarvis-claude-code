@@ -6,12 +6,11 @@ import { openSession, writePty, resizePty, closePty, killAll, runningPtys } from
 import { readLimits, setupStatusline } from './limits'
 import { listVoices, readDictation, setupVoice, setVoiceActive, speak, stopSpeaking, watchVoice } from './voice'
 import { searchSessions } from './search'
-import { importAll, importSessions } from './import'
+import { importAll } from './import'
 import { listPlans, readPlan } from './plans'
 import { lastMessageTime } from './lastmessage'
 import { sessionTranscript } from './usage'
 import { createWorktree, isGitRepo, listProjectWorktrees, removeWorktree, worktreeStatuses } from './worktrees'
-import { readUsage } from './usage'
 import { listAgentFiles, readAgentFile, saveAgentFile } from './agentfiles'
 import { autoTitles } from './titles'
 import { runSchedule, startScheduler } from './scheduler'
@@ -114,8 +113,6 @@ app.whenReady().then(() => {
   ipcMain.handle('voice:list', () => listVoices())
   ipcMain.handle('voice:speak', (_e, text: string, voice: string, rate: number) => speak(text, voice, rate))
   ipcMain.on('voice:stop', () => stopSpeaking())
-  ipcMain.handle('usage:get', (_e, ids: string[]) => Object.fromEntries(ids.map((id) => [id, readUsage(id)])))
-  ipcMain.handle('sessions:import', (_e, projectId: string) => importSessions(projectId))
   ipcMain.handle('sessions:importAll', () => importAll())
   ipcMain.handle('sessions:search', (_e, q: string) => searchSessions(q))
   // Dernière activité de chaque discussion = horodatage de son dernier message.

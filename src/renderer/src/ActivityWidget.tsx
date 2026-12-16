@@ -23,7 +23,7 @@ export function LimitsWidget() {
       window.api.getLimits().then(setLimits)
     }
     tick()
-    const t = setInterval(tick, 2000)
+    const t = setInterval(tick, 15_000)
     return () => clearInterval(t)
   }, [])
 

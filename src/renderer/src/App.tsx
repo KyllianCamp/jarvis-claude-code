@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { STATUSES, type AgentGroup, type PlanInfo, type Project, type Schedule, type Session, type StatusId, type Store, type ProjectWorktree, type Worktree, type WorktreeStatus } from '../../shared/types'
+import { STATUSES, type AgentGroup, type PlanInfo, type Project, type Schedule, type Session, type StatusId, type Store, type ProjectWorktree, type SearchHit, type Worktree, type WorktreeStatus } from '../../shared/types'
 import { Terminal, terminals } from './Terminal'
 import { VoiceBar } from './VoiceBar'
 import { VoiceConversation, type VoiceState } from './voice/conversation'
@@ -52,7 +52,7 @@ export function App() {
   const [agentGroups, setAgentGroups] = useState<AgentGroup[]>([])
   const [agentFile, setAgentFile] = useState<string | null>(null)
   const [query, setQuery] = useState('')
-  const [contentHits, setContentHits] = useState<Set<string>>(new Set()) // discussions dont le contenu correspond
+  const [contentHits, setContentHits] = useState<Map<string, SearchHit>>(new Map()) // discussions dont le contenu correspond
   const [mtimes, setMtimes] = useState<Record<string, number>>({})
   const [now, setNow] = useState(Date.now())
   const [showArchived, setShowArchived] = useState(false) // liste des discussions archivées
@@ -184,9 +184,16 @@ export function App() {
   // Recherche dans le contenu des conversations (en plus des titres), avec un léger délai de frappe.
   useEffect(() => {
     const q = query.trim()
-    if (q.length < 2) return setContentHits(new Set())
-    const t = setTimeout(() => window.api.searchSessions(q).then((ids) => setContentHits(new Set(ids))), 250)
-    return () => clearTimeout(t)
+    if (q.length < 2) return setContentHits(new Map())
+    let stale = false // une réponse lente ne doit pas remplacer celle d'une recherche plus récente
+    const t = setTimeout(
+      () => window.api.searchSessions(q).then((hits) => !stale && setContentHits(new Map(hits.map((h) => [h.id, h])))),
+      250
+    )
+    return () => {
+      stale = true
+      clearTimeout(t)
+    }
   }, [query, store.sessions.length])
 
   const update = (patch: Partial<Store>) => {
@@ -415,6 +422,13 @@ export function App() {
                     {store.projects.find((p) => p.id === s.projectId)?.name}
                     {running.has(s.id) && <span className="open-label"> · Ouverte</span>}
                   </div>
+                  {contentHits.has(s.id) && (
+                    <div className="result-excerpt muted">
+                      {contentHits.get(s.id)!.before}
+                      <mark>{contentHits.get(s.id)!.match}</mark>
+                      {contentHits.get(s.id)!.after}
+                    </div>
+                  )}
                 </div>
               </div>
             ))}
