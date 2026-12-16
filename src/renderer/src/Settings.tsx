@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { CloseIcon } from './icons'
 
 export type ThemePref = 'system' | 'dark' | 'light'
 
@@ -33,6 +34,9 @@ export function useTheme(): [ThemePref, (t: ThemePref) => void, 'dark' | 'light'
   useEffect(() => {
     document.documentElement.dataset.theme = theme
   }, [theme])
+
+  // Le matériau système de la fenêtre et les menus suivent le thème choisi.
+  useEffect(() => window.api.setTheme(pref), [pref])
 
   const update = (t: ThemePref) => {
     setPref(t)
@@ -73,7 +77,7 @@ export function Settings({
       <div className="modal settings" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h3>Paramètres</h3>
-          <button className="icon modal-close" title="Fermer" onClick={onClose}>×</button>
+          <button className="icon modal-close" title="Fermer" onClick={onClose}><CloseIcon /></button>
         </div>
 
         <div className="setting">

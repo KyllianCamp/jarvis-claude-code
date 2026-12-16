@@ -31,6 +31,7 @@ const api = {
   fileDiff: (id: string, repo: string, base: string, file: string): Promise<string> => ipcRenderer.invoke('changes:diff', id, repo, base, file),
   pushForPullRequest: (id: string, repo: string, base: string, title: string, body: string): Promise<string> =>
     ipcRenderer.invoke('changes:push', id, repo, base, title, body),
+  setTheme: (pref: 'system' | 'dark' | 'light') => ipcRenderer.send('theme:set', pref),
   onMenu: (cb: (action: MenuAction) => void) => on('menu:action', cb),
   createWorktree: (projectId: string, sessionId: string, repo?: string): Promise<Worktree> =>
     ipcRenderer.invoke('worktree:create', projectId, sessionId, repo),

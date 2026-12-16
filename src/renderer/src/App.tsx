@@ -5,6 +5,7 @@ import { Schedules } from './Schedules'
 import { PlansList, PlanView } from './Plans'
 import { AgentFilesList, AgentFileView, confirmLeaveAgentFile } from './AgentFiles'
 import { ago } from './util'
+import { CloseIcon, PlusIcon, PowerIcon, RestoreIcon, SettingsIcon, SidebarIcon } from './icons'
 import { SessionHeader } from './SessionHeader'
 import { ActivityDot, ActivityLabel, needsYou, shownState } from './activity'
 import { keysIn, openTicket, ticketsOf } from './tickets'
@@ -382,7 +383,7 @@ export function App() {
       <aside className="projects rail">
         <div className="drag" />
         <button className="icon nav-toggle" title="Déplier le menu des projets" onClick={toggleNav}>
-          »
+          <SidebarIcon />
         </button>
         {store.projects.map((p) => (
           <div
@@ -403,22 +404,22 @@ export function App() {
             )}
           </div>
         ))}
-        <button className="icon" title="Ajouter un projet" onClick={addProject}>+</button>
+        <button className="icon" title="Ajouter un projet" onClick={addProject}><PlusIcon /></button>
         <button className="icon nav-toggle rail-settings" title="Paramètres" onClick={() => setShowSettings(true)}>
-          ⚙
+          <SettingsIcon />
         </button>
       </aside>
       ) : (
       <aside className="projects">
         <div className="drag top-bar">
           <button className="icon nav-toggle" title="Replier le menu des projets" onClick={toggleNav}>
-            «
+            <SidebarIcon />
           </button>
         </div>
         <div className="section-title">
           Projets
           <span style={{ display: 'flex', gap: 4 }}>
-            <button className="icon" title="Ajouter un projet" onClick={addProject}>+</button>
+            <button className="icon" title="Ajouter un projet" onClick={addProject}><PlusIcon /></button>
           </span>
         </div>
         <div className="search">
@@ -433,7 +434,7 @@ export function App() {
               if (e.key === 'Enter' && results[0]) revealSession(results[0].id)
             }}
           />
-          {query && <button className="icon" onClick={() => setQuery('')}>×</button>}
+          {query && <button className="icon" title="Effacer" onClick={() => setQuery('')}><CloseIcon /></button>}
         </div>
         {q && (
           <div className="results">
@@ -495,13 +496,13 @@ export function App() {
                 confirm(`Retirer « ${p.name} » ?`) && removeProject(p.id)
               }}
             >
-              ×
+              <CloseIcon />
             </button>
           </div>
         ))}
         <div className="projects-footer">
           <button className="icon nav-toggle" title="Paramètres" onClick={() => setShowSettings(true)}>
-            ⚙
+            <SettingsIcon />
           </button>
         </div>
       </aside>
@@ -631,7 +632,7 @@ export function App() {
                             restoreSession(s.id)
                           }}
                         >
-                          ↩
+                          <RestoreIcon />
                         </button>
                         <button
                           className="x"
@@ -641,7 +642,7 @@ export function App() {
                             confirm('Supprimer définitivement cette discussion ?') && deleteSession(s.id)
                           }}
                         >
-                          ×
+                          <CloseIcon />
                         </button>
                       </>
                     ) : (
@@ -655,7 +656,7 @@ export function App() {
                             closeSession(s.id)
                           }}
                         >
-                          ⏻
+                          <PowerIcon />
                         </button>
                       )}
                       <button
@@ -666,7 +667,7 @@ export function App() {
                           confirm('Archiver cette discussion ? Elle sera supprimée définitivement après 15 jours.') && archiveSession(s.id)
                         }}
                       >
-                        ×
+                        <CloseIcon />
                       </button>
                       </>
                     )}

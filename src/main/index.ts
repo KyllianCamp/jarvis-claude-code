@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, powerMonitor, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, powerMonitor, shell } from 'electron'
 import { join } from 'path'
 
 import { loadStore, getStore, saveFromUi, saveStore } from './store'
@@ -59,8 +59,13 @@ function createWindow() {
     height: 900,
     title: APP_NAME,
     icon: app.isPackaged ? undefined : ICON,
+    minWidth: 900,
+    minHeight: 560,
     titleBarStyle: 'hiddenInset',
-    backgroundColor: '#12100c',
+    trafficLightPosition: { x: 20, y: 22 },
+    // Matériau système derrière la barre latérale ; macOS le rend opaque si « Réduire la transparence » est actif.
+    vibrancy: 'sidebar',
+    backgroundColor: '#00000000',
     webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: false }
   })
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -110,6 +115,7 @@ app.whenReady().then(() => {
   ipcMain.on('pty:resize', (_e, id: string, c: number, r: number) => resizePty(id, c, r))
   ipcMain.on('pty:close', (_e, id: string) => closePty(id))
   ipcMain.handle('pty:running', () => runningPtys())
+  ipcMain.on('theme:set', (_e, pref: 'system' | 'dark' | 'light') => (nativeTheme.themeSource = pref))
   ipcMain.handle('activity:get', () => activities())
   ipcMain.on('activity:viewed', (_e, id: string | null) => setViewed(id))
   ipcMain.on('activity:screen', (_e, id: string, busy: boolean) => reportScreen(id, busy))

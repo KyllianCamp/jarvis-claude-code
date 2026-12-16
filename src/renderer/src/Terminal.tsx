@@ -5,8 +5,8 @@ import { readScreen } from './screen'
 
 // Couleurs du texte selon le thème de l'app ; le fond reste transparent (c'est la carte qui le donne).
 const THEMES = {
-  dark: { background: 'rgba(0,0,0,0)', foreground: '#f0ebe2', cursor: '#f5b336', selectionBackground: '#f5b33640' },
-  light: { background: 'rgba(0,0,0,0)', foreground: '#2e2417', cursor: '#8f5600', selectionBackground: '#f2a71b4d' }
+  dark: { background: 'rgba(0,0,0,0)', foreground: '#f3eee5', cursor: '#f5b336', selectionBackground: '#f5b33640' },
+  light: { background: 'rgba(0,0,0,0)', foreground: '#2b2216', cursor: '#8a5200', selectionBackground: '#f2a71b4d' }
 }
 
 // Terminaux affichés, par discussion, pour leur rendre le clavier.
