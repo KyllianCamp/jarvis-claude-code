@@ -41,7 +41,7 @@ export function LimitsWidget() {
           <strong>{w ? `${pct.toFixed(0)} %` : '—'}</strong>
         </div>
         <div className="bar">
-          <div style={{ width: pct + '%', background: pct > 90 ? '#ef4444' : pct > 70 ? '#f59e0b' : undefined }} />
+          <div style={{ width: pct + '%', background: pct > 90 ? '#ef4444' : pct > 70 ? '#ea580c' : undefined }} />
         </div>
         <div className="muted">
           {!w ? 'En attente d\'une réponse de Claude' : w.resetsAt ? `Réinitialisation dans ${resetIn(w, now)}` : 'Fenêtre réinitialisée'}

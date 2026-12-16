@@ -458,7 +458,8 @@ export function App() {
         <div className="search">
           <input
             ref={searchRef}
-            placeholder="Rechercher dans toutes les discussions…"
+            placeholder="Rechercher partout (⌘F)"
+            title="Rechercher dans toutes les discussions de tous les projets"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {

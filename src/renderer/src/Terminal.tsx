@@ -5,8 +5,8 @@ import { readScreen } from './voice/screen'
 
 // Couleurs du texte selon le thème de l'app ; le fond reste transparent (c'est la carte qui le donne).
 const THEMES = {
-  dark: { background: 'rgba(0,0,0,0)', foreground: '#e6e8ee', cursor: '#7c8cff', selectionBackground: '#7c8cff44' },
-  light: { background: 'rgba(0,0,0,0)', foreground: '#1f2330', cursor: '#5b6cf0', selectionBackground: '#5b6cf033' }
+  dark: { background: 'rgba(0,0,0,0)', foreground: '#f0ebe2', cursor: '#f5b336', selectionBackground: '#f5b33640' },
+  light: { background: 'rgba(0,0,0,0)', foreground: '#2e2417', cursor: '#8f5600', selectionBackground: '#f2a71b4d' }
 }
 
 // Terminaux affichés, par discussion : la conversation vocale lit leur écran.

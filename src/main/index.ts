@@ -61,7 +61,7 @@ function createWindow() {
     title: APP_NAME,
     icon: app.isPackaged ? undefined : ICON,
     titleBarStyle: 'hiddenInset',
-    backgroundColor: '#14151a',
+    backgroundColor: '#12100c',
     webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: false }
   })
   win.webContents.setWindowOpenHandler(({ url }) => {
