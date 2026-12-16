@@ -54,7 +54,7 @@ export function LimitsWidget() {
 
   if (collapsed)
     return (
-      <div className="widget collapsed" onClick={toggle} title="Afficher les limites">
+      <div key="reduit" className="widget collapsed" onClick={toggle} title="Afficher les limites">
         <span>5 h <strong>{short(limits?.fiveHour)}</strong></span>
         <span>7 j <strong>{short(limits?.sevenDay)}</strong></span>
         <span className="muted">▴</span>
@@ -62,7 +62,7 @@ export function LimitsWidget() {
     )
 
   return (
-    <div className="widget" onClick={toggle} title="Cliquer pour réduire">
+    <div key="complet" className="widget" onClick={toggle} title="Cliquer pour réduire">
       {row('Session (5 h)', limits?.fiveHour)}
       {row('Semaine (7 j)', limits?.sevenDay)}
     </div>

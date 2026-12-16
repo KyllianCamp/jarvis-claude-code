@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { CloseIcon } from './icons'
+import { Segmented } from './motion'
 
 export type ThemePref = 'system' | 'dark' | 'light'
 
@@ -85,13 +86,7 @@ export function Settings({
             <div className="setting-label">Apparence</div>
             <div className="muted">« Système » suit le réglage de macOS.</div>
           </div>
-          <div className="segmented">
-            {THEME_OPTIONS.map(([id, label]) => (
-              <button key={id} className={theme === id ? 'on' : ''} onClick={() => onTheme(id)}>
-                {label}
-              </button>
-            ))}
-          </div>
+          <Segmented className="segmented" options={THEME_OPTIONS} value={theme} onChange={onTheme} />
         </div>
 
         <label className="setting">

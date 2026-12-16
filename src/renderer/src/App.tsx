@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { type Activities, type AgentGroup, type MenuAction, type PlanInfo, type Project, type Schedule, type Session, type Store, type ProjectWorktree, type SearchHit, type Worktree, type WorktreeStatus } from '../../shared/types'
 import { Terminal, terminals } from './Terminal'
 import { Schedules } from './Schedules'
@@ -11,10 +11,13 @@ import { ActivityDot, ActivityLabel, needsYou, shownState } from './activity'
 import { keysIn, openTicket, ticketsOf } from './tickets'
 import { LimitsWidget } from './ActivityWidget'
 import { Changes } from './Changes'
+import { AnimatedList, Presence, Segmented, slideColumns } from './motion'
 import { Settings, useTheme } from './Settings'
 import { WorktreeBadge } from './Worktree'
 
 const uuid = () => crypto.randomUUID()
+const TABS = [['sessions', 'Discussions'], ['plans', 'Plans'], ['agents', 'Agents'], ['schedules', 'Tâches']] as const
+type View = (typeof TABS)[number][0]
 const DEFAULT_TITLE = 'Nouvelle discussion'
 
 export function App() {
@@ -35,7 +38,7 @@ export function App() {
   })
   const [showSettings, setShowSettings] = useState(false)
   const [themePref, setThemePref, theme] = useTheme()
-  const toggleNav = () =>
+  const toggleNav = () => slideColumns('aside.sessions, main', () =>
     setNavCollapsed((c) => {
       try {
         localStorage.setItem('navCollapsed', c ? '0' : '1')
@@ -44,7 +47,8 @@ export function App() {
       }
       return !c
     })
-  const [view, setView] = useState<'sessions' | 'plans' | 'agents' | 'schedules'>('sessions')
+  )
+  const [view, setView] = useState<View>('sessions')
   const [activities, setActivities] = useState<Activities>({}) // ce que fait Claude dans les discussions ouvertes
   const [plans, setPlans] = useState<PlanInfo[]>([])
   const [planFile, setPlanFile] = useState<string | null>(null)
@@ -368,20 +372,17 @@ export function App() {
   menuRef.current = onMenu
   useEffect(() => window.api.onMenu((a) => menuRef.current(a)), [])
 
-  const tabs = (
-    <div className="tabs">
-      {([['sessions', 'Discussions'], ['plans', 'Plans'], ['agents', 'Agents'], ['schedules', 'Tâches']] as const).map(
-        ([id, label]) => (
-          <button key={id} className={view === id ? 'on' : ''} title={label} onClick={() => confirmLeaveAgentFile() && setView(id)}>
-            {label}
-          </button>
-        )
-      )}
-    </div>
-  )
+  const tabs = <Segmented className="tabs" options={TABS} value={view} onChange={(v) => confirmLeaveAgentFile() && setView(v)} />
+
+  // Sens d'entrée des pages : du côté de l'onglet choisi ; simple fondu si l'on change de projet ou de discussion.
+  const shown = useRef({ view, dir: 0 })
+  const tabAt = (v: View) => TABS.findIndex(([id]) => id === v)
+  if (shown.current.view !== view) shown.current = { view, dir: Math.sign(tabAt(view) - tabAt(shown.current.view)) }
+  const { dir } = shown.current
+  useEffect(() => void (shown.current.dir = 0), [projectId, activeId])
 
   return (
-    <div className={'app' + (navCollapsed ? ' nav-collapsed' : '')}>
+    <div className={'app' + (navCollapsed ? ' nav-collapsed' : '')} style={{ '--dir': dir } as CSSProperties}>
       {navCollapsed ? (
       // Replié : une barre étroite avec les initiales des projets.
       <aside className="projects rail">
@@ -546,7 +547,7 @@ export function App() {
                     Archives{archivedAll.filter((s) => s.projectId === projectId).length > 0 && ` (${archivedAll.filter((s) => s.projectId === projectId).length})`}
                   </button>
                 </div>
-                <div className="session-list">
+                <AnimatedList key={`${projectId}:${showArchived}`} className="session-list">
                 {!showArchived && (
                   <div className="new-session-row">
                     <div className={'item session new-session' + (creating ? ' busy' : '')} onClick={() => addSession()}>
@@ -677,14 +678,14 @@ export function App() {
                     )}
                   </div>
                 ))}
-                </div>
+                </AnimatedList>
               </>
             )}
         </>
       </aside>
 
       <main>
-        {view === 'plans' && <PlanView file={planFile} />}
+        {view === 'plans' && <PlanView key={planFile} file={planFile} />}
         {view === 'agents' && <AgentFileView path={agentFile} />}
         {view === 'schedules' && (
           <Schedules
@@ -699,6 +700,7 @@ export function App() {
         ))}
         {view === 'sessions' && activeId && store.sessions.find((x) => x.id === activeId) && (
           <SessionHeader
+            key={activeId}
             session={store.sessions.find((x) => x.id === activeId)!}
             isOpen={running.has(activeId)}
             activities={activities}
@@ -717,7 +719,8 @@ export function App() {
             }}
           />
         )}
-        {view === 'sessions' && activeId && changesId === activeId && (
+        <Presence show={view === 'sessions' && !!activeId && changesId === activeId}>
+          {activeId && (
           <Changes
             key={activeId}
             session={store.sessions.find((x) => x.id === activeId)!}
@@ -727,7 +730,8 @@ export function App() {
               terminals.get(activeId)?.focus()
             }}
           />
-        )}
+          )}
+        </Presence>
         {view === 'sessions' && activeId && running.has(activeId) && (
           // Dans le coin de l'encart du terminal.
           <button className="stop-btn" title="Arrêter la discussion (ferme le processus Claude)" onClick={() => closeSession(activeId)}>
@@ -737,13 +741,13 @@ export function App() {
         {view === 'sessions' && !activeId && <div className="empty">Sélectionnez ou créez une discussion</div>}
       </main>
       <LimitsWidget />
-      {showSettings && (
+      <Presence show={showSettings}>
         <Settings theme={themePref}
           onTheme={setThemePref}
           notifications={store.settings?.notifications !== false}
           onNotifications={(on) => update({ settings: { ...store.settings, notifications: on } })}
           onImportAll={importAll} onClose={() => setShowSettings(false)} />
-      )}
+      </Presence>
     </div>
   )
 }
