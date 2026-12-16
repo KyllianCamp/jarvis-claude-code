@@ -69,7 +69,11 @@ export function App() {
 
   useEffect(() => {
     window.api.getRunning().then((ids) => setRunning(new Set(ids)))
-    const offStart = window.api.onPtyStarted((id) => setRunning((r) => new Set(r).add(id)))
+    const offStart = window.api.onPtyStarted((id) => {
+      setRunning((r) => new Set(r).add(id))
+      // Le dossier du worktree vient peut-être d'être recréé.
+      window.api.getWorktreeStatus([id]).then((st) => setWtStatus((w) => ({ ...w, ...st })))
+    })
     const offExit = window.api.onPtyExit((id) =>
       setRunning((r) => {
         const n = new Set(r)
