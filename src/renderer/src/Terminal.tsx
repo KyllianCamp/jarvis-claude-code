@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Terminal as XTerm } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
+import { PromptSelection } from './promptSelection'
 import { readScreen } from './screen'
 
 // Couleurs du texte selon le thème de l'app ; le fond reste transparent (c'est la carte qui le donne).
@@ -36,7 +37,17 @@ export function Terminal({ sessionId, active, theme }: { sessionId: string; acti
 
     const offData = window.api.onPtyData((id, d) => id === sessionId && term.write(d))
     const offExit = window.api.onPtyExit((id) => id === sessionId && term.write('\r\n[processus terminé]\r\n'))
-    term.onData((d) => window.api.writePty(sessionId, d))
+    const selection = new PromptSelection(term, (d) => window.api.writePty(sessionId, d))
+    term.onData((d) => selection.input(d) || window.api.writePty(sessionId, d))
+    // « Copier » et « Couper » du menu : le texte de la saisie, sans les retraits de l'affichage.
+    const onCopy = (e: ClipboardEvent) => {
+      if (!(e.type === 'cut' ? selection.cut() : selection.copy())) return
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    const card = el.current!
+    card.addEventListener('copy', onCopy, true)
+    card.addEventListener('cut', onCopy, true)
 
     // Interruption (Échap, Ctrl+C) ou réponse à une autorisation : l'écran dit ce que fait Claude ensuite.
     let checkTimer: ReturnType<typeof setTimeout> | undefined
@@ -60,13 +71,18 @@ export function Terminal({ sessionId, active, theme }: { sessionId: string; acti
       holdTimer = repeat = undefined
     }
     term.attachCustomKeyEventHandler((e) => {
+      if (selection.key(e)) {
+        e.preventDefault()
+        stopVoice()
+        return false
+      }
       if (e.key !== 'Meta') {
         // Cmd+C, Cmd+V… : c'est un raccourci, pas une dictée.
         if (e.type === 'keydown') stopVoice()
         return true
       }
       if (e.type === 'keyup') stopVoice()
-      else if (e.type === 'keydown' && !e.repeat && !holdTimer && !repeat) {
+      else if (e.type === 'keydown' && !e.repeat && !e.shiftKey && !selection.active && !holdTimer && !repeat) {
         holdTimer = setTimeout(() => {
           holdTimer = undefined
           repeat = setInterval(() => window.api.writePty(sessionId, ' '), 40)
@@ -85,6 +101,9 @@ export function Terminal({ sessionId, active, theme }: { sessionId: string; acti
     return () => {
       ro.disconnect()
       stopVoice()
+      selection.dispose()
+      card.removeEventListener('copy', onCopy, true)
+      card.removeEventListener('cut', onCopy, true)
       clearTimeout(checkTimer)
       offEvent()
       window.removeEventListener('blur', stopVoice)
