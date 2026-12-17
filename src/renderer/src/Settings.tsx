@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from 'react'
+import type { Browser, BrowserPref } from '../../shared/types'
 import { CloseIcon } from './icons'
 import { Segmented } from './motion'
 
@@ -46,6 +47,32 @@ export function usePalette(): [Palette, (p: Palette) => void] {
   return [palette, update]
 }
 
+const BROWSER_LABELS: Record<BrowserPref, string> = { system: 'Par défaut', chrome: 'Chrome', safari: 'Safari' }
+
+const readBrowser = (): BrowserPref => {
+  try {
+    const v = localStorage.getItem('browser')
+    return v === 'chrome' || v === 'safari' ? v : 'system'
+  } catch {
+    return 'system'
+  }
+}
+
+// Navigateur où s'ouvrent les liens (mémorisé).
+export function useBrowser(): [BrowserPref, (b: BrowserPref) => void] {
+  const [browser, setBrowser] = useState<BrowserPref>(readBrowser)
+  useEffect(() => window.api.setBrowser(browser), [browser])
+  const update = (b: BrowserPref) => {
+    setBrowser(b)
+    try {
+      localStorage.setItem('browser', b)
+    } catch {
+      /* stockage indisponible */
+    }
+  }
+  return [browser, update]
+}
+
 const readPref = (): ThemePref => {
   try {
     const v = localStorage.getItem('theme')
@@ -91,6 +118,8 @@ export function Settings({
   onTheme,
   palette,
   onPalette,
+  browser,
+  onBrowser,
   notifications,
   onNotifications,
   onImportAll,
@@ -100,12 +129,16 @@ export function Settings({
   onTheme: (t: ThemePref) => void
   palette: Palette
   onPalette: (p: Palette) => void
+  browser: BrowserPref
+  onBrowser: (b: BrowserPref) => void
   notifications: boolean
   onNotifications: (on: boolean) => void
   onImportAll: () => Promise<void>
   onClose: () => void
 }) {
   const [importing, setImporting] = useState(false)
+  const [browsers, setBrowsers] = useState<Browser[] | null>(null)
+  useEffect(() => void window.api.getBrowsers().then(setBrowsers), [])
 
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
@@ -139,6 +172,21 @@ export function Settings({
               </button>
             ))}
           </div>
+        </div>
+
+        <div className="setting">
+          <div>
+            <div className="setting-label">Ouvrir les liens avec</div>
+            <div className="muted">Un clic droit sur un lien permet de choisir au cas par cas.</div>
+          </div>
+          {browsers && (
+            <Segmented
+              className="segmented"
+              options={(['system', ...browsers] as BrowserPref[]).map((b) => [b, BROWSER_LABELS[b]] as const)}
+              value={browser}
+              onChange={onBrowser}
+            />
+          )}
         </div>
 
         <label className="setting">

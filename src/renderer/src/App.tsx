@@ -8,11 +8,11 @@ import { ago } from './util'
 import { CloseIcon, PlusIcon, PowerIcon, RestoreIcon, SettingsIcon, SidebarIcon } from './icons'
 import { SessionHeader } from './SessionHeader'
 import { ActivityDot, ActivityLabel, needsYou, shownState } from './activity'
-import { keysIn, openTicket, ticketsOf } from './tickets'
+import { keysIn, ticketsOf, ticketUrl } from './tickets'
 import { LimitsWidget } from './ActivityWidget'
 import { Changes } from './Changes'
 import { AnimatedList, Presence, Segmented, slideColumns } from './motion'
-import { Settings, usePalette, useTheme } from './Settings'
+import { Settings, useBrowser, usePalette, useTheme } from './Settings'
 import { SubagentTabs, SubagentView, useSubagents } from './Subagents'
 import { WorktreeBadge } from './Worktree'
 
@@ -40,6 +40,7 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false)
   const [themePref, setThemePref, theme] = useTheme()
   const [palette, setPalette] = usePalette()
+  const [browser, setBrowser] = useBrowser()
   const toggleNav = () => slideColumns('aside.sessions, main', () =>
     setNavCollapsed((c) => {
       try {
@@ -628,11 +629,10 @@ export function App() {
                             {' · '}
                             <a
                               className="ticket-link"
-                              title="Ouvrir dans Jira"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                openTicket(k)
-                              }}
+                              title="Ouvrir dans Jira (clic droit : choisir le navigateur)"
+                              href={ticketUrl(k)}
+                              target="_blank"
+                              onClick={(e) => e.stopPropagation()}
                             >
                               {k}
                             </a>
@@ -761,6 +761,8 @@ export function App() {
           onTheme={setThemePref}
           palette={palette}
           onPalette={setPalette}
+          browser={browser}
+          onBrowser={setBrowser}
           notifications={store.settings?.notifications !== false}
           onNotifications={(on) => update({ settings: { ...store.settings, notifications: on } })}
           onImportAll={importAll} onClose={() => setShowSettings(false)} />

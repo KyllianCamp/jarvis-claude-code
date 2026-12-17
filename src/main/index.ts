@@ -14,11 +14,12 @@ import { sessionTranscript } from './usage'
 import { createWorktree, listProjectWorktrees, projectRepos, removeWorktree, worktreeStatuses } from './worktrees'
 import { fileDiff, listChanges, openInEditor, pushForPullRequest } from './changes'
 import { listSubagents, readSubagent } from './subagents'
+import { installedBrowsers, linkMenu, openLink, setBrowser } from './links'
 import { setupMenu } from './menu'
 import { listAgentFiles, readAgentFile, saveAgentFile } from './agentfiles'
 import { autoTitles } from './titles'
 import { runSchedule, startScheduler } from './scheduler'
-import type { Store } from '../shared/types'
+import type { BrowserPref, Store } from '../shared/types'
 
 const ARCHIVE_TTL_MS = 15 * 24 * 3600 * 1000
 const APP_NAME = 'Jarvis'
@@ -70,14 +71,15 @@ function createWindow() {
     webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: false }
   })
   win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url)
+    openLink(url)
     return { action: 'deny' }
   })
+  win.webContents.on('context-menu', (_e, { linkURL }) => win && linkURL && linkMenu(win, linkURL))
   // Lien cliqué dans un plan ou le rapport d'un agent : dans le navigateur, sans quitter l'interface.
   win.webContents.on('will-navigate', (e) => {
     if (e.url === win?.webContents.getURL()) return
     e.preventDefault()
-    if (/^https?:/.test(e.url)) shell.openExternal(e.url)
+    openLink(e.url)
   })
   if (process.env['ELECTRON_RENDERER_URL']) win.loadURL(process.env['ELECTRON_RENDERER_URL'])
   else win.loadFile(join(__dirname, '../renderer/index.html'))
@@ -160,6 +162,9 @@ app.whenReady().then(() => {
     pushForPullRequest(id, repo, base, title, body)
   )
   ipcMain.handle('changes:edit', (_e, id: string, repo: string, base?: string, file?: string) => openInEditor(id, repo, base, file))
+  ipcMain.handle('links:browsers', () => installedBrowsers())
+  ipcMain.on('links:browser', (_e, b: BrowserPref) => setBrowser(b))
+  ipcMain.on('links:menu', (_e, url: string) => win && linkMenu(win, url))
   ipcMain.handle('subagents:list', (_e, id: string) => listSubagents(id))
   ipcMain.handle('subagents:read', (_e, id: string, agent: string, offset: number) => readSubagent(id, agent, offset))
   ipcMain.handle('worktree:create', (_e, projectId: string, sessionId: string, repo?: string) => createWorktree(projectId, sessionId, repo))

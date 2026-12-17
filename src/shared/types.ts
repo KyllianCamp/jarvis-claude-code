@@ -119,6 +119,10 @@ export interface RepoChanges {
   web?: string // adresse du dépôt sur la forge
 }
 
+// Navigateur où s'ouvrent les liens internet.
+export type Browser = 'chrome' | 'safari'
+export type BrowserPref = 'system' | Browser
+
 // Agent lancé par Claude dans une discussion.
 export interface Subagent {
   id: string

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { Activities, AgentGroup, ClaudeEvent, Limits, MenuAction, PlanInfo, ProjectWorktree, RepoChanges, SearchHit, Store, Subagent, SubagentPage, Worktree, WorktreeStatus } from '../shared/types'
+import type { Activities, AgentGroup, Browser, BrowserPref, ClaudeEvent, Limits, MenuAction, PlanInfo, ProjectWorktree, RepoChanges, SearchHit, Store, Subagent, SubagentPage, Worktree, WorktreeStatus } from '../shared/types'
 
 const on = (channel: string, cb: (...a: any[]) => void) => {
   const h = (_e: unknown, ...a: any[]) => cb(...a)
@@ -34,6 +34,9 @@ const api = {
   openInEditor: (id: string, repo: string, base?: string, file?: string): Promise<void> => ipcRenderer.invoke('changes:edit', id, repo, base, file),
   listSubagents: (id: string): Promise<Subagent[]> => ipcRenderer.invoke('subagents:list', id),
   readSubagent: (id: string, agent: string, offset: number): Promise<SubagentPage> => ipcRenderer.invoke('subagents:read', id, agent, offset),
+  getBrowsers: (): Promise<Browser[]> => ipcRenderer.invoke('links:browsers'),
+  setBrowser: (b: BrowserPref) => ipcRenderer.send('links:browser', b),
+  linkMenu: (url: string) => ipcRenderer.send('links:menu', url),
   setTheme: (pref: 'system' | 'dark' | 'light') => ipcRenderer.send('theme:set', pref),
   onMenu: (cb: (action: MenuAction) => void) => on('menu:action', cb),
   createWorktree: (projectId: string, sessionId: string, repo?: string): Promise<Worktree> =>

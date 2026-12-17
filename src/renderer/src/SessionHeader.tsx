@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Activities, Session, WorktreeStatus } from '../../shared/types'
 import { worktreeSummary } from './Worktree'
-import { openTicket, ticketsOf } from './tickets'
+import { ticketsOf, ticketUrl } from './tickets'
 import { ActivityDot, ActivityLabel, shownState } from './activity'
 
 // Bandeau de la discussion ouverte : titre modifiable, tickets Jira liés (plusieurs possibles).
@@ -91,7 +91,7 @@ export function SessionHeader({
       )}
       {keys.map((k) => (
         <span key={k} className="chip">
-          <a title="Ouvrir dans Jira" onClick={() => openTicket(k)}>{k} ↗</a>
+          <a title="Ouvrir dans Jira (clic droit : choisir le navigateur)" href={ticketUrl(k)} target="_blank">{k} ↗</a>
           <button title="Retirer ce ticket" onClick={() => onRemoveTicket(k)}>×</button>
         </span>
       ))}

@@ -3,6 +3,7 @@ import { Terminal as XTerm } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { PromptSelection } from './promptSelection'
 import { readScreen } from './screen'
+import { terminalLinks } from './terminalLinks'
 import type { Palette } from './Settings'
 
 // Couleurs du terminal, tirées de la feuille de style ; le fond reste transparent (c'est la carte qui le donne).
@@ -54,6 +55,7 @@ export function Terminal({ sessionId, active, theme, palette }: { sessionId: str
       e.stopPropagation()
     }
     const card = el.current!
+    const offLinks = terminalLinks(term, card)
     card.addEventListener('copy', onCopy, true)
     card.addEventListener('cut', onCopy, true)
 
@@ -110,6 +112,7 @@ export function Terminal({ sessionId, active, theme, palette }: { sessionId: str
       ro.disconnect()
       stopVoice()
       selection.dispose()
+      offLinks()
       card.removeEventListener('copy', onCopy, true)
       card.removeEventListener('cut', onCopy, true)
       clearTimeout(checkTimer)
