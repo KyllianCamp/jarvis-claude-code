@@ -13,6 +13,9 @@ export default defineConfig({
   },
   renderer: {
     root: resolve('src/renderer'),
+    // Réglages de .env, à la racine du projet ; seuls ceux-ci arrivent dans l'interface.
+    envDir: resolve('.'),
+    envPrefix: ['JARVIS_JIRA_', 'JARVIS_TICKET_'],
     plugins: [react()],
     build: { rollupOptions: { input: resolve('src/renderer/index.html') } }
   }

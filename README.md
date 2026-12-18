@@ -34,12 +34,18 @@ Jarvis ne remplace pas Claude Code : il le lance pour vous (`claude --resume …
 1. Récupérez le projet et installez ses dépendances :
 
    ```bash
-   git clone <adresse-du-dépôt> jarvis
+   git clone https://github.com/KyllianCamp/jarvis-claude-code.git jarvis
    cd jarvis
    npm install
    ```
 
-2. Compilez l'application :
+2. Créez votre fichier de réglages à partir du modèle, puis remplissez-le (voir [Réglages](#réglages)) :
+
+   ```bash
+   cp .env.example .env
+   ```
+
+3. Compilez l'application :
 
    ```bash
    npm run dist
@@ -47,13 +53,13 @@ Jarvis ne remplace pas Claude Code : il le lance pour vous (`claude --resume …
 
    L'application est créée dans `release/mac-arm64/Jarvis.app`.
 
-3. Copiez-la dans le dossier Applications :
+4. Copiez-la dans le dossier Applications :
 
    ```bash
    ditto release/mac-arm64/Jarvis.app /Applications/Jarvis.app
    ```
 
-4. Ouvrez Jarvis depuis le Launchpad ou le dossier Applications.
+5. Ouvrez Jarvis depuis le Launchpad ou le dossier Applications.
 
 L'application est signée localement, sans certificat Apple Developer. Si macOS refuse de l'ouvrir au premier lancement, faites un clic droit sur Jarvis dans le dossier Applications, puis « Ouvrir ».
 
@@ -69,6 +75,18 @@ rm -rf /Applications/Jarvis.app && ditto release/mac-arm64/Jarvis.app /Applicati
 ```
 
 Vos projets et discussions sont conservés : ils ne sont pas dans l'application mais dans `~/Library/Application Support/multitask`, qui garde aussi une sauvegarde par jour dans son sous-dossier `sauvegardes`.
+
+## Réglages
+
+Les réglages propres à votre installation sont dans le fichier `.env`, à la racine du projet. Il reste sur votre Mac : git ne l'envoie pas. Le modèle `.env.example` décrit chaque réglage :
+
+| Réglage | Rôle |
+| --- | --- |
+| `JARVIS_JIRA_URL` | Adresse de votre Jira, par exemple `https://votre-site.atlassian.net`. Les clés de ticket (`ABC-123`) deviennent des liens vers ce Jira. Vide : pas de liens. |
+| `JARVIS_TICKET_EXAMPLE` | Exemple de clé affiché dans la zone d'ajout de tickets. |
+| `JARVIS_APP_ID` | Identifiant de l'application pour macOS, par exemple `com.votre-nom.jarvis`. Choisissez-le une fois pour toutes : le changer fait de Jarvis une nouvelle application pour macOS, qui redemandera par exemple l'autorisation des notifications. |
+
+Après une modification de `.env`, recompilez (`npm run dist`) et réinstallez l'application.
 
 ## Premiers pas
 
@@ -107,5 +125,3 @@ Organisation du code :
 - `src/preload` : passerelle entre l'interface et le processus principal ;
 - `src/renderer` : interface React ;
 - `src/shared` : types communs.
-
-L'adresse Jira des liens de tickets se règle dans `src/renderer/src/tickets.ts` (`JIRA_SITE`).

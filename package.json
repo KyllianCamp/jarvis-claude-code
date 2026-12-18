@@ -9,7 +9,7 @@
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "postinstall": "SDKROOT=$(xcrun --sdk macosx --show-sdk-path) electron-rebuild -f -w node-pty",
-    "dist": "SDKROOT=$(xcrun --sdk macosx --show-sdk-path) electron-vite build && SDKROOT=$(xcrun --sdk macosx --show-sdk-path) electron-builder --mac --dir"
+    "dist": "SDKROOT=$(xcrun --sdk macosx --show-sdk-path) electron-vite build && SDKROOT=$(xcrun --sdk macosx --show-sdk-path) electron-builder --mac --dir --config electron-builder.config.cjs"
   },
   "dependencies": {
     "node-pty": "^1.1.0"

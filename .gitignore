@@ -3,3 +3,7 @@ out
 dist
 release
 .DS_Store
+# Réglages propres à chaque installation (modèle : .env.example)
+.env
+.env.*
+!.env.example

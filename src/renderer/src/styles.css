@@ -185,7 +185,7 @@ aside.sessions > .session-list { flex: 0 1 auto; min-height: 0; overflow-y: auto
 .new-alt { flex: none; font-size: 12px; white-space: nowrap; }
 select.new-alt { appearance: none; width: 52px; padding: 0; text-align: center; text-align-last: center; }
 .ticket-link, .chip a, .markdown a, .wt-badge, .other-wt .wt-branch { color: var(--accent); }
-.ticket-link, .chip a { cursor: pointer; text-decoration: none; } .ticket-link:hover, .chip a:hover { text-decoration: underline; }
+.ticket-link, .chip a { cursor: pointer; text-decoration: none; } .ticket-link:not([href]) { cursor: inherit; color: inherit; } .ticket-link:hover, .chip a:hover { text-decoration: underline; }
 .wt-badge.gone { color: var(--muted); text-decoration: line-through; } .wt-badge .wt-summary { color: var(--muted); }
 .other-wts { margin: 0 0 6px; font-size: 12px; } .other-wts summary { padding: 4px 10px; border-radius: 8px; }
 .other-wt { display: flex; flex-direction: column; gap: 1px; padding: 6px 10px; border-radius: var(--r-row); }

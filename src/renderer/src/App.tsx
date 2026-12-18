@@ -8,7 +8,7 @@ import { ago } from './util'
 import { CloseIcon, PlusIcon, PowerIcon, RestoreIcon, SettingsIcon, SidebarIcon } from './icons'
 import { SessionHeader } from './SessionHeader'
 import { ActivityDot, ActivityLabel, needsYou, shownState } from './activity'
-import { keysIn, ticketsOf, ticketUrl } from './tickets'
+import { keysIn, TICKET_EXAMPLE, ticketsOf, ticketUrl } from './tickets'
 import { LimitsWidget } from './ActivityWidget'
 import { Changes } from './Changes'
 import { AnimatedList, Presence, Segmented, slideColumns } from './motion'
@@ -304,7 +304,7 @@ export function App() {
   const addTickets = (id: string, raw: string) => {
     const session = storeRef.current.sessions.find((s) => s.id === id)
     const keys = keysIn(raw)
-    if (!session || keys.length === 0) return alert('Clé de ticket invalide (ex. ABC-123)')
+    if (!session || keys.length === 0) return alert(`Clé de ticket invalide (ex. ${TICKET_EXAMPLE})`)
     setTickets(id, [...new Set([...ticketsOf(session), ...keys])])
   }
 
@@ -629,7 +629,7 @@ export function App() {
                             {' · '}
                             <a
                               className="ticket-link"
-                              title="Ouvrir dans Jira (clic droit : choisir le navigateur)"
+                              title={ticketUrl(k) ? 'Ouvrir dans Jira (clic droit : choisir le navigateur)' : undefined}
                               href={ticketUrl(k)}
                               target="_blank"
                               onClick={(e) => e.stopPropagation()}
