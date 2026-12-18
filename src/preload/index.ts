@@ -8,6 +8,8 @@ const on = (channel: string, cb: (...a: any[]) => void) => {
 }
 
 const api = {
+  platform: process.platform,
+  readClipboard: (): Promise<string> => ipcRenderer.invoke('clipboard:read'),
   getStore: (): Promise<Store> => ipcRenderer.invoke('store:get'),
   saveStore: (s: Store) => ipcRenderer.invoke('store:save', s),
   pickFolder: (): Promise<string | null> => ipcRenderer.invoke('dialog:folder'),

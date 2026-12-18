@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useState } from 'react'
 import type { Browser, BrowserPref } from '../../shared/types'
 import { CloseIcon } from './icons'
 import { Segmented } from './motion'
+import { MAC } from './platform'
 
 export type ThemePref = 'system' | 'dark' | 'light'
 
@@ -47,12 +48,12 @@ export function usePalette(): [Palette, (p: Palette) => void] {
   return [palette, update]
 }
 
-const BROWSER_LABELS: Record<BrowserPref, string> = { system: 'Par défaut', chrome: 'Chrome', safari: 'Safari' }
+const BROWSER_LABELS: Record<BrowserPref, string> = { system: 'Par défaut', chrome: 'Chrome', safari: 'Safari', firefox: 'Firefox' }
 
 const readBrowser = (): BrowserPref => {
   try {
     const v = localStorage.getItem('browser')
-    return v === 'chrome' || v === 'safari' ? v : 'system'
+    return v === 'chrome' || v === 'safari' || v === 'firefox' ? v : 'system'
   } catch {
     return 'system'
   }
@@ -157,7 +158,7 @@ export function Settings({
         <div className="setting">
           <div>
             <div className="setting-label">Apparence</div>
-            <div className="muted">« Système » suit le réglage de macOS.</div>
+            <div className="muted">« Système » suit le réglage {MAC ? 'de macOS' : 'du système'}.</div>
           </div>
           <Segmented className="segmented" options={THEME_OPTIONS} value={theme} onChange={onTheme} />
         </div>

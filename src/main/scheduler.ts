@@ -5,7 +5,7 @@ import { cleanEnv } from './env'
 import { getStore, saveStore } from './store'
 import type { Schedule } from '../shared/types'
 
-const shell = process.env.SHELL || '/bin/zsh'
+const shell = process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash')
 
 function isDue(s: Schedule, now: Date): boolean {
   if (!s.enabled) return false

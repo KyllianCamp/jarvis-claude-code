@@ -12,6 +12,12 @@ const ROOT = join(tmpdir(), 'jarvis-vscode')
 
 // Commande « code » livrée avec VS Code : l'app lancée depuis le Finder ne connaît pas le PATH de l'utilisateur.
 function command(): string {
+  if (process.platform !== 'darwin') {
+    const dirs = [...(process.env.PATH ?? '').split(':').filter(Boolean), '/usr/bin', '/snap/bin', '/usr/share/code/bin', '/opt/visual-studio-code/bin']
+    const found = dirs.map((d) => join(d, 'code')).find((p) => existsSync(p))
+    if (!found) throw new Error('VS Code est introuvable : la commande « code » doit être installée')
+    return found
+  }
   const apps = ['/Applications', join(homedir(), 'Applications')].flatMap((dir) =>
     ['Visual Studio Code.app', 'Visual Studio Code - Insiders.app'].map((app) => join(dir, app, 'Contents/Resources/app/bin/code'))
   )

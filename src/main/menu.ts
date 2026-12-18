@@ -1,6 +1,12 @@
 import { app, Menu, type BrowserWindow, type MenuItemConstructorOptions } from 'electron'
 import type { MenuAction } from '../shared/types'
 
+const MAC = process.platform === 'darwin'
+
+// Raccourci selon le système. Hors macOS, Ctrl seul appartient au terminal (Ctrl+C interrompt Claude,
+// Ctrl+D, Ctrl+F…) : les raccourcis de Jarvis y passent par Ctrl+Maj.
+const keys = (mac: string, other: string) => (MAC ? mac : other)
+
 // Menu de l'application. Les raccourcis propres à Jarvis passent par ici : le terminal ne peut pas les intercepter.
 export function setupMenu(getWin: () => BrowserWindow | null) {
   const item = (label: string, accelerator: string, action: MenuAction): MenuItemConstructorOptions => ({
@@ -15,12 +21,13 @@ export function setupMenu(getWin: () => BrowserWindow | null) {
   const sep: MenuItemConstructorOptions = { type: 'separator' }
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      {
+      MAC
+        ? {
         label: app.name,
         submenu: [
           { role: 'about', label: `À propos de ${app.name}` },
           sep,
-          item('Paramètres…', 'Cmd+,', 'settings'),
+          item('Paramètres…', keys('Cmd+,', 'Ctrl+,'), 'settings'),
           sep,
           { role: 'services', label: 'Services' },
           sep,
@@ -30,41 +37,50 @@ export function setupMenu(getWin: () => BrowserWindow | null) {
           sep,
           { role: 'quit', label: `Quitter ${app.name}` }
         ]
-      },
+      }
+        : {
+            label: 'Fichier',
+            submenu: [item('Paramètres…', keys('Cmd+,', 'Ctrl+,'), 'settings'), sep, { role: 'about', label: `À propos de ${app.name}` }, sep, { role: 'quit', label: 'Quitter', accelerator: 'Ctrl+Q' }]
+          },
       {
         label: 'Discussion',
         submenu: [
-          item('Nouvelle discussion', 'Cmd+N', 'new'),
-          item('Rechercher…', 'Cmd+F', 'search'),
+          item('Nouvelle discussion', keys('Cmd+N', 'Ctrl+Shift+N'), 'new'),
+          item('Rechercher…', keys('Cmd+F', 'Ctrl+Shift+F'), 'search'),
           sep,
           item('Discussion ouverte suivante', 'Ctrl+Tab', 'next'),
           item('Discussion ouverte précédente', 'Ctrl+Shift+Tab', 'previous'),
-          item('Prochaine discussion qui vous attend', 'Cmd+J', 'waiting'),
+          item('Prochaine discussion qui vous attend', keys('Cmd+J', 'Ctrl+Shift+J'), 'waiting'),
           sep,
-          item('Voir les modifications', 'Cmd+D', 'changes'),
-          item('Arrêter la discussion', 'Cmd+Shift+W', 'close')
+          item('Voir les modifications', keys('Cmd+D', 'Ctrl+Shift+D'), 'changes'),
+          item('Arrêter la discussion', keys('Cmd+Shift+W', 'Ctrl+Shift+W'), 'close')
         ]
       },
       {
         label: 'Édition',
-        submenu: [
-          { role: 'undo', label: 'Annuler' },
-          { role: 'redo', label: 'Rétablir' },
-          sep,
-          { role: 'cut', label: 'Couper' },
-          { role: 'copy', label: 'Copier' },
-          { role: 'paste', label: 'Coller' },
-          { role: 'selectAll', label: 'Tout sélectionner' }
-        ]
+        // Hors macOS, Ctrl+C, Ctrl+V… vont au terminal (Ctrl+C interrompt Claude) ; les champs de texte les gèrent
+        // d'eux-mêmes. Dans le terminal, copier et coller passent par Ctrl+Maj+C et Ctrl+Maj+V.
+        submenu: (
+          [
+            { role: 'undo', label: 'Annuler' },
+            { role: 'redo', label: 'Rétablir' },
+            sep,
+            { role: 'cut', label: 'Couper' },
+            { role: 'copy', label: 'Copier' },
+            { role: 'paste', label: 'Coller' },
+            { role: 'selectAll', label: 'Tout sélectionner' }
+          ] as MenuItemConstructorOptions[]
+        ).map((i) => (MAC || i.type === 'separator' ? i : { ...i, registerAccelerator: false }))
       },
       {
         label: 'Présentation',
         submenu: [
-          item('Menu des projets', 'Cmd+B', 'nav'),
+          item('Menu des projets', keys('Cmd+B', 'Ctrl+Shift+B'), 'nav'),
           sep,
-          { role: 'zoomIn', label: 'Agrandir' },
-          { role: 'zoomOut', label: 'Réduire' },
-          { role: 'resetZoom', label: 'Taille réelle' },
+          // Hors macOS, Ctrl+0, Ctrl+- et Ctrl++ restent au terminal : le zoom passe par le menu.
+          { role: 'zoomIn', label: 'Agrandir', registerAccelerator: MAC },
+          { role: 'zoomOut', label: 'Réduire', registerAccelerator: MAC },
+          { role: 'resetZoom', label: 'Taille réelle', registerAccelerator: MAC },
           sep,
           { role: 'togglefullscreen', label: 'Plein écran' },
           // Recharger la page fermerait les terminaux affichés : réservé au développement.
@@ -75,8 +91,9 @@ export function setupMenu(getWin: () => BrowserWindow | null) {
         role: 'window',
         label: 'Fenêtre',
         submenu: [
-          { role: 'minimize', label: 'Placer dans le Dock' },
-          { role: 'close', label: 'Fermer la fenêtre' }
+          // Hors macOS, Ctrl+M (Entrée) et Ctrl+W (effacer un mot) restent au terminal.
+          { role: 'minimize', label: MAC ? 'Placer dans le Dock' : 'Réduire', registerAccelerator: MAC },
+          { role: 'close', label: 'Fermer la fenêtre', registerAccelerator: MAC }
         ]
       }
     ])

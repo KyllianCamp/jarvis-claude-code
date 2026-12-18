@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Activities, Session, WorktreeStatus } from '../../shared/types'
 import { worktreeSummary } from './Worktree'
 import { TICKET_EXAMPLE, ticketsOf, ticketUrl } from './tickets'
+import { FILE_MANAGER, shortcut } from './platform'
 import { ActivityDot, ActivityLabel, shownState } from './activity'
 
 // Bandeau de la discussion ouverte : titre modifiable, tickets Jira liés (plusieurs possibles).
@@ -75,7 +76,7 @@ export function SessionHeader({
             <span className="muted"> {worktreeSummary(worktreeStatus)}</span>
           </span>
           {worktreeStatus?.exists !== false && (
-            <button title="Ouvrir le dossier dans le Finder" onClick={() => onRevealWorktree(session.worktree!.path)}>
+            <button title={`Ouvrir le dossier dans ${FILE_MANAGER}`} onClick={() => onRevealWorktree(session.worktree!.path)}>
               ↗
             </button>
           )}
@@ -112,7 +113,7 @@ export function SessionHeader({
           if (e.key === 'Escape') setAdd('')
         }}
       />
-      <button className={'sh-changes' + (changesShown ? ' on' : '')} title="Voir les fichiers modifiés et créer la pull request (⌘D)" onClick={onChanges}>
+      <button className={'sh-changes' + (changesShown ? ' on' : '')} title={`Voir les fichiers modifiés et créer la pull request (${shortcut('⌘D', 'Ctrl+Maj+D')})`} onClick={onChanges}>
         Modifications
       </button>
       {isOpen ? (

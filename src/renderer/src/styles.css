@@ -72,6 +72,9 @@
 }
 
 * { box-sizing: border-box; }
+/* Hors macOS, pas de matériau translucide derrière la fenêtre : le fond est opaque. */
+:root:not([data-platform="darwin"]) body { background: var(--sidebar-solid); }
+:root:root:root:not([data-platform="darwin"]) { --glass: var(--glass-solid); --sidebar: var(--sidebar-solid); }
 html, body, #root { height: 100%; margin: 0; } body { overflow: hidden; }
 /* Le fond de la fenêtre est le matériau système de macOS : il se voit sous la barre latérale. */
 body { background: transparent; color: var(--text); font: 13px/1.4 -apple-system, system-ui, sans-serif; -webkit-font-smoothing: antialiased; user-select: none; cursor: default; }

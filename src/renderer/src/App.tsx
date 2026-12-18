@@ -12,6 +12,7 @@ import { keysIn, TICKET_EXAMPLE, ticketsOf, ticketUrl } from './tickets'
 import { LimitsWidget } from './ActivityWidget'
 import { Changes } from './Changes'
 import { AnimatedList, Presence, Segmented, slideColumns } from './motion'
+import { shortcut } from './platform'
 import { Settings, useBrowser, usePalette, useTheme } from './Settings'
 import { SubagentTabs, SubagentView, useSubagents } from './Subagents'
 import { WorktreeBadge } from './Worktree'
@@ -444,7 +445,7 @@ export function App() {
         <div className="search">
           <input
             ref={searchRef}
-            placeholder="Rechercher partout (⌘F)"
+            placeholder={shortcut('Rechercher partout (⌘F)', 'Rechercher (Ctrl+Maj+F)')}
             title="Rechercher dans toutes les discussions de tous les projets"
             value={query}
             onChange={(e) => setQuery(e.target.value)}

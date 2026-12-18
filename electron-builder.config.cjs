@@ -17,7 +17,8 @@ module.exports = {
   appId: setting('JARVIS_APP_ID', 'com.example.jarvis'),
   productName: 'Jarvis',
   directories: { output: 'release', buildResources: 'build' },
-  files: ['out/**', 'package.json'],
+  // L'icône sert aussi de fenêtre sous Linux.
+  files: ['out/**', 'package.json', 'build/icon.png'],
   asar: true,
   // node-pty est un module natif : il doit être hors de l'archive asar pour pouvoir être chargé.
   asarUnpack: ['node_modules/node-pty/**'],
@@ -32,5 +33,15 @@ module.exports = {
     identity: '-',
     hardenedRuntime: false,
     gatekeeperAssess: false
+  },
+  // Linux : une AppImage (un seul fichier exécutable), pour l'architecture de la machine qui compile.
+  linux: {
+    target: ['AppImage'],
+    icon: 'build/icon.png',
+    category: 'Development',
+    executableName: 'jarvis',
+    artifactName: 'Jarvis-${arch}.AppImage',
+    synopsis: 'Discussions Claude Code en parallèle',
+    desktop: { entry: { StartupWMClass: 'Jarvis' } }
   }
 }

@@ -13,7 +13,7 @@ const starts = new Map<string, number>() // heure de lancement de Claude
 const starting = new Set<string>() // ouverture en cours (recréation d'un worktree)
 
 // Shell de login pour récupérer le PATH de l'utilisateur (l'app lancée depuis le Finder ne l'a pas).
-const shell = process.env.SHELL || '/bin/zsh'
+const shell = process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash')
 
 export async function openSession(win: BrowserWindow, sessionId: string, cols: number, rows: number): Promise<void> {
   if (ptys.has(sessionId) || starting.has(sessionId)) return

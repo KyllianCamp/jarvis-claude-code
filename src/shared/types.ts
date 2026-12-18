@@ -120,7 +120,7 @@ export interface RepoChanges {
 }
 
 // Navigateur où s'ouvrent les liens internet.
-export type Browser = 'chrome' | 'safari'
+export type Browser = 'chrome' | 'safari' | 'firefox'
 export type BrowserPref = 'system' | Browser
 
 // Agent lancé par Claude dans une discussion.

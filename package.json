@@ -4,12 +4,13 @@
   "productName": "Orbit",
   "description": "Orbit — gestionnaire de sessions Claude Code multi-projets",
   "main": "./out/main/index.js",
+  "desktopName": "jarvis.desktop",
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "start": "electron-vite preview",
-    "postinstall": "SDKROOT=$(xcrun --sdk macosx --show-sdk-path) electron-rebuild -f -w node-pty",
-    "dist": "SDKROOT=$(xcrun --sdk macosx --show-sdk-path) electron-vite build && SDKROOT=$(xcrun --sdk macosx --show-sdk-path) electron-builder --mac --dir --config electron-builder.config.cjs"
+    "postinstall": "node scripts/native.cjs electron-rebuild -f -w node-pty",
+    "dist": "node scripts/native.cjs electron-vite build && node scripts/native.cjs electron-builder --config electron-builder.config.cjs"
   },
   "dependencies": {
     "node-pty": "^1.1.0"

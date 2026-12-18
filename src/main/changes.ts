@@ -199,7 +199,7 @@ export async function pushForPullRequest(sessionId: string, id: string, base: st
   try {
     // Shell de connexion : les hooks du dépôt (pre-push) ont besoin du PATH de l'utilisateur.
     await run(
-      process.env.SHELL || '/bin/zsh',
+      process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash'),
       ['-l', '-c', 'exec git -C "$1" push -u origin "$2"', 'jarvis', path, `refs/heads/${branch}:refs/heads/${branch}`],
       { timeout: 10 * 60_000, maxBuffer: 16 << 20, env: cleanEnv({ GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: 'ssh -o BatchMode=yes' }) }
     )

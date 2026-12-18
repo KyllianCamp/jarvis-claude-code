@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, powerMonitor, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, powerMonitor, shell } from 'electron'
 import { join } from 'path'
 
 import { loadStore, getStore, saveFromUi, saveStore } from './store'
@@ -23,6 +23,7 @@ import type { BrowserPref, Store } from '../shared/types'
 
 const ARCHIVE_TTL_MS = 15 * 24 * 3600 * 1000
 const APP_NAME = 'Jarvis'
+const MAC = process.platform === 'darwin'
 const ICON = join(__dirname, '../../build/icon.png')
 
 // Garde le dossier de données historique (store.json) malgré le changement de nom.
@@ -60,14 +61,20 @@ function createWindow() {
     width: 1400,
     height: 900,
     title: APP_NAME,
-    icon: app.isPackaged ? undefined : ICON,
+    // macOS prend l'icône de l'application ; Linux a besoin de celle de la fenêtre.
+    icon: MAC && app.isPackaged ? undefined : ICON,
     minWidth: 900,
     minHeight: 560,
-    titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 20, y: 22 },
-    // Matériau système derrière la barre latérale ; macOS le rend opaque si « Réduire la transparence » est actif.
-    vibrancy: 'sidebar',
-    backgroundColor: '#00000000',
+    ...(MAC
+      ? {
+          titleBarStyle: 'hiddenInset' as const,
+          trafficLightPosition: { x: 20, y: 22 },
+          // Matériau système derrière la barre latérale ; macOS le rend opaque si « Réduire la transparence » est actif.
+          vibrancy: 'sidebar' as const,
+          backgroundColor: '#00000000'
+        }
+      : // Ailleurs, barre de titre du système et fond opaque (pas de matériau translucide).
+        { backgroundColor: '#211c16' }),
     webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: false }
   })
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -86,8 +93,10 @@ function createWindow() {
   startScheduler(win)
   // Fermer la fenêtre la masque : les discussions et les tâches planifiées continuent (Cmd+Q pour tout arrêter).
   win.on('close', (e) => {
-    if (quitting || process.platform !== 'darwin') return
+    if (quitting) return
     e.preventDefault()
+    // Ailleurs que sur macOS, fermer la fenêtre quitte Jarvis : même confirmation que pour Quitter.
+    if (!MAC) return void app.quit()
     // Masquer une fenêtre en plein écran laisserait un écran noir.
     if (win?.isFullScreen()) {
       win.once('leave-full-screen', () => win?.hide())
@@ -162,6 +171,7 @@ app.whenReady().then(() => {
     pushForPullRequest(id, repo, base, title, body)
   )
   ipcMain.handle('changes:edit', (_e, id: string, repo: string, base?: string, file?: string) => openInEditor(id, repo, base, file))
+  ipcMain.handle('clipboard:read', () => clipboard.readText())
   ipcMain.handle('links:browsers', () => installedBrowsers())
   ipcMain.on('links:browser', (_e, b: BrowserPref) => setBrowser(b))
   ipcMain.on('links:menu', (_e, url: string) => win && linkMenu(win, url))

@@ -1,4 +1,5 @@
 import type { Terminal } from '@xterm/xterm'
+import { MAC } from './platform'
 
 // Sélection au clavier dans la zone de saisie de Claude Code, qui ne la propose pas : Maj+flèches y déplace
 // seulement le curseur. Le texte est relu à l'écran ; la sélection est dessinée par le terminal, et effacer ou
@@ -145,6 +146,7 @@ export class PromptSelection {
 
   // Traite un raccourci de sélection ; renvoie vrai si la touche ne doit pas aller plus loin.
   key(e: KeyboardEvent): boolean {
+    if (!MAC) return this.keyOther(e)
     if (e.type !== 'keydown' || e.isComposing || e.ctrlKey) return false
     const k = e.key
     if (e.metaKey && !e.shiftKey && !e.altKey) {
@@ -163,6 +165,30 @@ export class PromptSelection {
     else if (k === 'ArrowUp') to = e.metaKey ? 0 : this.vertical(s, -1)
     else if (k === 'ArrowDown') to = e.metaKey ? s.units.length : this.vertical(s, 1)
     else to = e.altKey ? this.word(s, k === 'ArrowLeft' ? -1 : 1) : s.caret + (k === 'ArrowLeft' ? -1 : 1)
+    this.moveTo(s, to)
+    return true
+  }
+
+  // Hors macOS : Maj + flèches, Ctrl+Maj + flèches par mot, Maj + Début/Fin pour la ligne ; Ctrl+Maj+A, C, X.
+  // Ctrl seul reste au terminal (Ctrl+A, Ctrl+C… ont leur sens dans Claude Code).
+  private keyOther(e: KeyboardEvent): boolean {
+    if (e.type !== 'keydown' || e.isComposing || e.metaKey || e.altKey || !e.shiftKey) return false
+    const k = e.key
+    if (e.ctrlKey && k.length === 1) {
+      const letter = k.toLowerCase()
+      if (letter === 'a') return this.selectAll()
+      if (letter === 'c') return this.copy()
+      if (letter === 'x') return this.cut()
+      return false
+    }
+    if (!/^(Arrow(Left|Right|Up|Down)|Home|End)$/.test(k)) return false
+    if (e.ctrlKey && (k === 'ArrowUp' || k === 'ArrowDown')) return false
+    const s = this.begin()
+    if (!s) return false
+    let to = s.caret
+    if (k === 'Home' || k === 'End') to = e.ctrlKey ? (k === 'Home' ? 0 : s.units.length) : this.lineEdge(s, k === 'Home')
+    else if (k === 'ArrowUp' || k === 'ArrowDown') to = this.vertical(s, k === 'ArrowUp' ? -1 : 1)
+    else to = e.ctrlKey ? this.word(s, k === 'ArrowLeft' ? -1 : 1) : s.caret + (k === 'ArrowLeft' ? -1 : 1)
     this.moveTo(s, to)
     return true
   }

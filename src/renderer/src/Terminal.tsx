@@ -4,6 +4,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { PromptSelection } from './promptSelection'
 import { readScreen } from './screen'
 import { terminalLinks } from './terminalLinks'
+import { MAC } from './platform'
 import type { Palette } from './Settings'
 
 // Couleurs du terminal, tirées de la feuille de style ; le fond reste transparent (c'est la carte qui le donne).
@@ -86,6 +87,16 @@ export function Terminal({ sessionId, active, theme, palette }: { sessionId: str
         stopVoice()
         return false
       }
+      // Hors macOS : Ctrl+Maj+C et Ctrl+Maj+V copient et collent (Ctrl+C et Ctrl+V restent au terminal).
+      if (!MAC && e.type === 'keydown' && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && /^[cv]$/i.test(e.key)) {
+        e.preventDefault()
+        if (e.key.toLowerCase() === 'c') {
+          if (term.hasSelection()) navigator.clipboard.writeText(term.getSelection()).catch(() => {})
+        } else window.api.readClipboard().then((t) => t && term.paste(t))
+        return false
+      }
+      // La dictée par la touche Commande n'existe que sur macOS (ailleurs, Meta est la touche du système).
+      if (!MAC) return true
       if (e.key !== 'Meta') {
         // Cmd+C, Cmd+V… : c'est un raccourci, pas une dictée.
         if (e.type === 'keydown') stopVoice()
