@@ -1,13 +1,36 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Subagent, SubagentStep } from '../../shared/types'
+import { CloseIcon } from './icons'
 import { mdToHtml } from './Plans'
 
 const EVERY = 1500
 const LINGER = 10 * 60_000 // un agent terminé garde son onglet le temps de lire son résultat
 const STATE: Record<Subagent['state'], string> = { working: 'Travaille', done: 'Terminé', stopped: 'Interrompu' }
 
+// Onglets fermés par l'utilisateur, mémorisés quelques jours (un agent fini ne revient pas).
+const HIDDEN_KEY = 'agentsHidden'
+const KEEP = 7 * 24 * 3600_000
+function readHidden(): Record<string, number> {
+  try {
+    const all = JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? '{}')
+    return Object.fromEntries(Object.entries(all).filter(([, t]) => typeof t === 'number' && Date.now() - t < KEEP)) as Record<string, number>
+  } catch {
+    return {}
+  }
+}
+
 // Agents de la discussion affichée : ceux qui tournent, ceux qui viennent de finir et celui que l'on regarde.
-export function useSubagents(sessionId: string | null, shown: string | null): Subagent[] {
+export function useSubagents(sessionId: string | null, shown: string | null): [Subagent[], (ids: string[]) => void] {
+  const [hidden, setHidden] = useState(readHidden)
+  const hide = (ids: string[]) => {
+    const next = { ...readHidden(), ...Object.fromEntries(ids.map((id) => [id, Date.now()])) }
+    setHidden(next)
+    try {
+      localStorage.setItem(HIDDEN_KEY, JSON.stringify(next))
+    } catch {
+      /* stockage indisponible */
+    }
+  }
   const [found, setFound] = useState<{ session: string | null; agents: Subagent[] }>({ session: null, agents: [] })
   useEffect(() => {
     if (!sessionId) return
@@ -26,27 +49,58 @@ export function useSubagents(sessionId: string | null, shown: string | null): Su
       clearTimeout(timer)
     }
   }, [sessionId])
-  if (!sessionId || found.session !== sessionId) return []
-  return found.agents.filter((a) => a.state === 'working' || a.id === shown || Date.now() - a.updated < LINGER)
+  if (!sessionId || found.session !== sessionId) return [[], hide]
+  // Un agent qui travaille garde son onglet ; fermé, il ne revient que s'il se remet au travail.
+  const visible = found.agents.filter((a) => a.state === 'working' || (!hidden[a.id] && (a.id === shown || Date.now() - a.updated < LINGER)))
+  return [visible, hide]
 }
 
-export function SubagentTabs({ agents, shown, onShow }: { agents: Subagent[]; shown: string | null; onShow: (id: string | null) => void }) {
+export function SubagentTabs({
+  agents,
+  shown,
+  onShow,
+  onHide
+}: {
+  agents: Subagent[]
+  shown: string | null
+  onShow: (id: string | null) => void
+  onHide: (ids: string[]) => void
+}) {
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => {
     // Accolades nécessaires : scrollIntoView renvoie une promesse, que React prendrait pour un nettoyage.
     root.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [shown])
+  const finished = agents.filter((a) => a.state !== 'working').map((a) => a.id)
+  const hide = (ids: string[]) => {
+    if (shown && ids.includes(shown)) onShow(null)
+    onHide(ids)
+  }
   return (
     <div className="agent-tabs" role="tablist" ref={root}>
-      <button role="tab" aria-selected={!shown} className={shown ? '' : 'on'} onClick={() => onShow(null)}>
-        Discussion
-      </button>
-      {agents.map((a) => (
-        <button key={a.id} role="tab" aria-selected={shown === a.id} className={shown === a.id ? 'on' : ''} title={`${a.title}\n${a.type} · ${STATE[a.state]}`} onClick={() => onShow(a.id)}>
-          <span className={`act-dot ${a.state === 'working' ? 'working' : a.state === 'done' ? 'idle' : ''}`} aria-hidden />
-          <span className="agent-name">{a.title}</span>
+      <div className={'agent-tab' + (shown ? '' : ' on')}>
+        <button role="tab" aria-selected={!shown} onClick={() => onShow(null)}>
+          Discussion
         </button>
+      </div>
+      {agents.map((a) => (
+        <div key={a.id} className={'agent-tab' + (shown === a.id ? ' on' : '')}>
+          <button role="tab" aria-selected={shown === a.id} title={`${a.title}\n${a.type} · ${STATE[a.state]}`} onClick={() => onShow(a.id)}>
+            <span className={`act-dot ${a.state === 'working' ? 'working' : a.state === 'done' ? 'idle' : ''}`} aria-hidden />
+            <span className="agent-name">{a.title}</span>
+          </button>
+          {a.state !== 'working' && (
+            <button className="agent-close" title="Fermer cet onglet" aria-label={`Fermer l'onglet ${a.title}`} onClick={() => hide([a.id])}>
+              <CloseIcon />
+            </button>
+          )}
+        </div>
       ))}
+      {finished.length > 1 && (
+        <button className="agent-close-all" title="Fermer les onglets des agents qui ont fini" onClick={() => hide(finished)}>
+          Fermer les terminés
+        </button>
+      )}
     </div>
   )
 }

@@ -379,7 +379,7 @@ export function App() {
 
   // Agents lancés par Claude dans la discussion affichée : un onglet chacun.
   const [subagentId, setSubagentId] = useState<string | null>(null)
-  const subagents = useSubagents(view === 'sessions' && activeId && running.has(activeId) ? activeId : null, subagentId)
+  const [subagents, hideSubagents] = useSubagents(view === 'sessions' && activeId && running.has(activeId) ? activeId : null, subagentId)
   const subagent = subagents.find((a) => a.id === subagentId)
   useEffect(() => setSubagentId(null), [activeId])
   const showSubagent = (id: string | null) => {
@@ -732,7 +732,7 @@ export function App() {
             }}
           />
         )}
-        {subagents.length > 0 && <SubagentTabs agents={subagents} shown={subagent?.id ?? null} onShow={showSubagent} />}
+        {subagents.length > 0 && <SubagentTabs agents={subagents} shown={subagent?.id ?? null} onShow={showSubagent} onHide={hideSubagents} />}
         {subagent && activeId && <SubagentView key={subagent.id} sessionId={activeId} agent={subagent} onClose={() => showSubagent(null)} />}
         <Presence show={view === 'sessions' && !!activeId && changesId === activeId}>
           {activeId && (
