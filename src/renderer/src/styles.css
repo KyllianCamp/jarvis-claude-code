@@ -305,7 +305,7 @@ pre { margin: 0; max-height: 220px; overflow: auto; background: var(--sunken); p
 
 /* Modifications d'une discussion */
 .changes { position: absolute; inset: var(--top) 10px 10px; z-index: 4; display: flex; flex-direction: column; overflow: hidden; background: var(--content); border: .5px solid var(--line); border-radius: var(--r-card); outline: none; }
-.changes-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 16px; border-bottom: .5px solid var(--line); }
+.changes-head { flex-wrap: wrap; row-gap: 6px; } .changes-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 16px; border-bottom: .5px solid var(--line); }
 .changes-head .spacer { flex: 1; }
 .changes-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(240px, 36%) minmax(0, 1fr); }
 .changes-files { overflow-y: auto; border-right: .5px solid var(--line); padding: 8px 8px 130px; }
@@ -325,6 +325,9 @@ pre { margin: 0; max-height: 220px; overflow: auto; background: var(--sunken); p
 .changes-file .kind.added, .changes-file .kind.untracked, .plus { color: var(--ok); }
 .changes-file .kind.deleted, .minus { color: var(--error); }
 .plus, .minus { font-size: 11px; font-variant-numeric: tabular-nums; }
+.changes-file .when { flex: none; font-size: 11px; font-variant-numeric: tabular-nums; }
+/* Modifié il y a moins de deux minutes : un point devant le nom. */
+.changes-file.recent .file::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; vertical-align: 1px; background: var(--accent); }
 .changes-diff { overflow: auto; }
 .diff-path > span { flex: 1; min-width: 0; } .diff-path button { flex: none; font-weight: 500; }
 .diff-path { display: flex; align-items: center; gap: 10px; position: sticky; top: 0; left: 0; z-index: 1; padding: 9px 14px; background: color-mix(in srgb, var(--content) 82%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); font-weight: 600; overflow-wrap: anywhere; }

@@ -103,6 +103,7 @@ export interface FileChange {
   kind: 'added' | 'modified' | 'deleted' | 'untracked'
   added: number // lignes
   removed: number
+  changedAt?: number // dernière modification du fichier sur le disque (ms), pour ce qui n'est pas commité
 }
 
 export interface RepoChanges {
@@ -114,6 +115,7 @@ export interface RepoChanges {
   base: string // branche de comparaison
   bases: string[] // branches proposées comme base
   files: FileChange[]
+  work: boolean // seulement ce qui n'est pas encore commité, du plus récent au plus ancien
   uncommitted: number
   commits: string[] // titres des commits absents de la base, du plus ancien au plus récent
   web?: string // adresse du dépôt sur la forge

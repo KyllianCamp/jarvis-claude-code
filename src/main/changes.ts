@@ -1,5 +1,6 @@
 import { execFile } from 'child_process'
 import { existsSync } from 'fs'
+import { stat } from 'fs/promises'
 import { basename, join } from 'path'
 import { promisify } from 'util'
 import type { FileChange, RepoChanges } from '../shared/types'
@@ -90,7 +91,19 @@ async function startPoint(t: Target, base: string): Promise<string> {
   return line(path, 'rev-parse', tip(t))
 }
 
-async function changesOf(t: Target, chosenBase?: string): Promise<RepoChanges> {
+// Départ de la comparaison : le dernier commit pour ce qui n'est pas commité, sinon le point commun avec la base.
+const fromFor = (t: Target, base: string, work: boolean) => (work && t.live ? Promise.resolve('HEAD') : startPoint(t, base))
+
+// Heure de la dernière modification ; pour un fichier supprimé, celle de son dossier.
+async function changedAt(root: string, file: string): Promise<number | undefined> {
+  for (let p = join(root, file); p.length >= root.length; p = join(p, '..')) {
+    const s = await stat(p).catch(() => null)
+    if (s) return s.mtimeMs
+  }
+  return undefined
+}
+
+async function changesOf(t: Target, chosenBase?: string, work = false): Promise<RepoChanges> {
   const { path, branch } = t
   const [remotes, locals, originHead, remote] = await Promise.all([
     attempt(line(path, 'for-each-ref', '--format=%(refname:lstrip=3)', 'refs/remotes/origin')),
@@ -104,17 +117,20 @@ async function changesOf(t: Target, chosenBase?: string): Promise<RepoChanges> {
   const wanted = chosenBase ?? t.base
   const base =
     wanted === branch ? branch : [wanted, originHead.replace(/^origin\//, ''), 'development', 'main', 'master'].find((b) => b && bases.includes(b)) ?? branch
-  const from = await startPoint(t, base)
+  // Une branche ouverte dans aucun dossier n'a rien de non commité.
+  if (work && !t.live)
+    return { id: t.id, path, name: t.name, live: false, branch, base, bases, files: [], work, uncommitted: 0, commits: [], web: webUrl(remote) }
+  const from = await fromFor(t, base, work)
 
-  const [stat, names, untracked, dirty, log] = await Promise.all([
+  const [numstat, names, untracked, dirty, log] = await Promise.all([
     git(path, 'diff', '--numstat', '--no-renames', '-z', ...compared(t, from)),
     git(path, 'diff', '--name-status', '--no-renames', '-z', ...compared(t, from)),
     t.live ? git(path, 'ls-files', '--others', '--exclude-standard', '-z') : '',
     !t.live ? '' : git(path, 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=all'),
-    line(path, 'log', '--reverse', '--format=%s', '-n', '50', `${from}..${tip(t)}`)
+    work ? '' : line(path, 'log', '--reverse', '--format=%s', '-n', '50', `${from}..${tip(t)}`)
   ])
   const counts = new Map<string, [string, string]>()
-  for (const l of stat.split('\0').filter(Boolean)) {
+  for (const l of numstat.split('\0').filter(Boolean)) {
     const [added, removed, ...file] = l.split('\t')
     counts.set(file.join('\t'), [added, removed])
   }
@@ -131,7 +147,10 @@ async function changesOf(t: Target, chosenBase?: string): Promise<RepoChanges> {
     })
   }
   for (const p of untracked.split('\0').filter(Boolean)) files.push({ path: p, kind: 'untracked', added: 0, removed: 0 })
-  files.sort((a, b) => a.path.localeCompare(b.path))
+  if (work) {
+    await eachLimited(files, async (f) => void (f.changedAt = await changedAt(path, f.path)), 16)
+    files.sort((a, b) => (b.changedAt ?? 0) - (a.changedAt ?? 0) || a.path.localeCompare(b.path))
+  } else files.sort((a, b) => a.path.localeCompare(b.path))
   return {
     id: t.id,
     path,
@@ -141,6 +160,7 @@ async function changesOf(t: Target, chosenBase?: string): Promise<RepoChanges> {
     base,
     bases,
     files,
+    work,
     uncommitted: dirty.split('\0').filter(Boolean).length,
     commits: lines(log),
     web: webUrl(remote)
@@ -148,21 +168,25 @@ async function changesOf(t: Target, chosenBase?: string): Promise<RepoChanges> {
 }
 
 // `bases` : branche de comparaison choisie, par dépôt.
-export async function listChanges(sessionId: string, bases: Record<string, string> = {}, all = false): Promise<RepoChanges[]> {
+// `work` : seulement ce qui n'est pas encore commité.
+export async function listChanges(sessionId: string, bases: Record<string, string> = {}, all = false, work = false): Promise<RepoChanges[]> {
   const targets = await targetsFor(sessionId, all)
   shown.set(sessionId, new Map(targets.map((t) => [t.id, t])))
   const found = new Map<string, RepoChanges>()
-  await eachLimited(targets, async (t) => void found.set(t.id, await changesOf(t, bases[t.id])), 8)
+  await eachLimited(targets, async (t) => void found.set(t.id, await changesOf(t, bases[t.id], work)), 8)
   const list = targets.map((t) => found.get(t.id)!)
   // Une branche déjà fusionnée, ou un dépôt sans changement, n'a rien à montrer.
-  return list.length > 1 ? list.filter((r) => r.files.length || r.commits.length || bases[r.id]) : list
+  const shownList = list.length > 1 ? list.filter((r) => r.files.length || r.commits.length || (!work && bases[r.id])) : list
+  // Ce qui n'est pas commité : le dépôt modifié le plus récemment d'abord.
+  if (work) shownList.sort((a, b) => (b.files[0]?.changedAt ?? 0) - (a.files[0]?.changedAt ?? 0))
+  return shownList
 }
 
-export async function fileDiff(sessionId: string, id: string, base: string, file: string): Promise<string> {
+export async function fileDiff(sessionId: string, id: string, base: string, file: string, work = false): Promise<string> {
   const t = await checkedTarget(sessionId, id)
   const { path } = t
   const opts = ['diff', '--no-ext-diff', '--no-color', '--no-renames']
-  const tracked = await attempt(git(path, ...opts, ...compared(t, await startPoint(t, base)), '--', `:(literal)${file}`))
+  const tracked = await attempt(git(path, ...opts, ...compared(t, await fromFor(t, base, work)), '--', `:(literal)${file}`))
   if (tracked || !t.live) return tracked.slice(0, MAX_DIFF)
   const untracked = (await git(path, 'ls-files', '--others', '--exclude-standard', '-z', '--', `:(literal)${file}`)).split('\0')
   if (!untracked.includes(file)) return ''
@@ -172,11 +196,11 @@ export async function fileDiff(sessionId: string, id: string, base: string, file
 }
 
 // Ouvre le dépôt dans VS Code, sur la première ligne modifiée d'un fichier si l'on en donne un.
-export async function openInEditor(sessionId: string, id: string, base?: string, file?: string): Promise<void> {
+export async function openInEditor(sessionId: string, id: string, base?: string, file?: string, work = false): Promise<void> {
   const t = await checkedTarget(sessionId, id)
   if (!file || !base) return openFolder(t.path)
   if (t.live && existsSync(join(t.path, file))) {
-    const diff = await attempt(git(t.path, 'diff', '--no-ext-diff', '--no-color', '--no-renames', '-U0', await startPoint(t, base), '--', `:(literal)${file}`))
+    const diff = await attempt(git(t.path, 'diff', '--no-ext-diff', '--no-color', '--no-renames', '-U0', await fromFor(t, base, work), '--', `:(literal)${file}`))
     return openFolder(t.path, file, Number(/^@@ [^+]*\+(\d+)/m.exec(diff)?.[1]) || 1)
   }
   // Branche ouverte dans aucun dossier, ou fichier supprimé : on montre la comparaison.

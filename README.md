@@ -9,7 +9,7 @@ Jarvis ne remplace pas Claude Code : il le lance pour vous (`claude --resume …
 - **Projets et discussions** : un projet est un dossier ; chaque discussion est une conversation Claude Code que l'on peut fermer, rouvrir et reprendre là où elle s'était arrêtée. Les conversations Claude Code existantes peuvent être importées.
 - **Activité** : on voit d'un coup d'œil quelle discussion travaille, a répondu ou attend votre accord, avec une notification si vous regardez ailleurs.
 - **Worktrees** : une discussion peut travailler dans son propre worktree git (rangé dans `~/.jarvis/worktrees`), pour ne pas mélanger le travail de plusieurs discussions sur un même dépôt.
-- **Modifications** : les fichiers modifiés par la discussion, branche par branche, avec les différences, l'ouverture dans VS Code et la préparation d'une pull request (GitHub, GitLab, Gitea/Forgejo).
+- **Modifications** : les fichiers modifiés par la discussion, branche par branche, avec les différences, l'ouverture dans VS Code et la préparation d'une pull request (GitHub, GitLab, Gitea/Forgejo). La vue « Non commité » ne montre que ce qui a changé depuis le dernier commit, le plus récent en haut, et se met à jour toute seule.
 - **Agents** : quand Claude lance des agents, un onglet par agent montre en direct ce qu'il fait.
 - **Recherche** dans toutes les conversations, **plans** et **fichiers d'agents** de Claude Code, **tâches planifiées**, **limites d'utilisation** de votre abonnement.
 - **Tickets Jira** : les clés citées dans une discussion deviennent des liens vers les tickets.

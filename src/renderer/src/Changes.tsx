@@ -2,10 +2,16 @@ import { useEffect, useRef, useState } from 'react'
 import type { FileChange, RepoChanges, Session } from '../../shared/types'
 import { Segmented } from './motion'
 import { ticketsOf } from './tickets'
+import { ago } from './util'
 
 const MAX_LINES = 4000
 const MAX_UNFOLDED = 3 // au-delà, seule la branche la plus récente est dépliée
 const SCOPES = [['session', 'Cette discussion'], ['all', 'Tout le dossier']] as const
+// « Non commité » : ce qui a changé depuis le dernier commit, le plus récent en haut.
+const MODES = [['branch', 'Toute la branche'], ['work', 'Non commité']] as const
+type Mode = (typeof MODES)[number][0]
+const REFRESH = 5000 // actualisation de la vue « Non commité » pendant qu'on la regarde
+const RECENT = 2 * 60_000 // fichier marqué comme tout juste modifié
 const KIND: Record<FileChange['kind'], [string, string]> = {
   added: ['A', 'Ajouté'],
   modified: ['M', 'Modifié'],
@@ -106,16 +112,26 @@ export function Changes({ session, isOpen, onClose }: { session: Session; isOpen
   const [stamp, setStamp] = useState(0) // incrémenté pour actualiser
   const [scope, setScope] = useState<'session' | 'all'>('session')
   const [folds, setFolds] = useState<Record<string, boolean>>({}) // sections ouvertes ou fermées à la main
+  const [mode, setMode] = useState<Mode>(() => (localStorage.getItem('changesMode') === 'work' ? 'work' : 'branch'))
+  const work = mode === 'work'
+  const [now, setNow] = useState(Date.now)
   const root = useRef<HTMLDivElement>(null)
 
   useEffect(() => root.current?.focus(), [])
   // Claude vient de répondre : il a peut-être modifié des fichiers.
   useEffect(() => window.api.onClaudeEvent((id, e) => id === session.id && e.kind === 'reply' && setStamp((n) => n + 1)), [session.id])
+  // Vue « Non commité » : les fichiers changent pendant qu'on regarde (Claude, l'éditeur), on suit.
+  useEffect(() => {
+    if (!work) return
+    const t = setInterval(() => !document.hidden && setStamp((n) => n + 1), REFRESH)
+    return () => clearInterval(t)
+  }, [work])
   useEffect(() => {
     let stale = false
-    window.api.listChanges(session.id, bases, scope === 'all').then(
+    window.api.listChanges(session.id, bases, scope === 'all', work).then(
       (r) => {
         if (stale) return
+        setNow(Date.now())
         setRepos(r)
         setError('')
         setSel((cur) => {
@@ -129,32 +145,40 @@ export function Changes({ session, isOpen, onClose }: { session: Session; isOpen
     return () => {
       stale = true
     }
-  }, [session.id, bases, stamp, scope])
+  }, [session.id, bases, stamp, scope, work])
 
   const base = repos?.find((r) => r.id === sel?.repo)?.base
   useEffect(() => {
     if (!sel || !base) return setDiff(null)
     let stale = false
-    window.api.fileDiff(session.id, sel.repo, base, sel.file).then(
-      (d) => !stale && setDiff(d),
+    window.api.fileDiff(session.id, sel.repo, base, sel.file, work).then(
+      (d) => !stale && setDiff((cur) => (cur === d ? cur : d)),
       (e) => !stale && setError(message(e))
     )
     return () => {
       stale = true
     }
-  }, [sel?.repo, sel?.file, base, stamp])
+  }, [sel?.repo, sel?.file, base, stamp, work])
 
-  const pickScope = (v: 'session' | 'all') => {
-    setScope(v)
+  const reset = () => {
     setRepos(null)
     setSel(null)
     setPrFor(null)
     setError('')
   }
+  const pickScope = (v: 'session' | 'all') => {
+    setScope(v)
+    reset()
+  }
+  const pickMode = (v: Mode) => {
+    localStorage.setItem('changesMode', v)
+    setMode(v)
+    reset()
+  }
   const unfolded = (r: RepoChanges, i: number) => folds[r.id] ?? (i === 0 || repos!.length <= MAX_UNFOLDED)
 
   const edit = (r: RepoChanges, file?: string) =>
-    window.api.openInEditor(session.id, r.id, r.base, file).then(() => setError(''), (e) => setError(message(e)))
+    window.api.openInEditor(session.id, r.id, r.base, file, work).then(() => setError(''), (e) => setError(message(e)))
   const selected = repos?.find((r) => r.id === sel?.repo)
   const selectedFile = selected?.files.find((f) => f.path === sel?.file)
 
@@ -169,6 +193,7 @@ export function Changes({ session, isOpen, onClose }: { session: Session; isOpen
       <div className="changes-head">
         <strong>Modifications</strong>
         <Segmented className="segmented" options={SCOPES} value={scope} onChange={pickScope} />
+        <Segmented className="segmented" options={MODES} value={mode} onChange={pickMode} />
         <span className="spacer" />
         <button onClick={() => setStamp((n) => n + 1)}>Actualiser</button>
         <button onClick={onClose}>Fermer</button>
@@ -177,7 +202,11 @@ export function Changes({ session, isOpen, onClose }: { session: Session; isOpen
       {!repos && !error && <div className="empty">Lecture des modifications…</div>}
       {repos?.length === 0 && (
         <div className="empty">
-          {scope === 'session' ? "Cette discussion n'a pas de modification à montrer" : 'Aucune modification, ou pas de dépôt git dans ce dossier'}
+          {work
+            ? 'Tout est commité : aucune modification en cours'
+            : scope === 'session'
+              ? "Cette discussion n'a pas de modification à montrer"
+              : 'Aucune modification, ou pas de dépôt git dans ce dossier'}
         </div>
       )}
       {!!repos?.length && (
@@ -196,31 +225,41 @@ export function Changes({ session, isOpen, onClose }: { session: Session; isOpen
                 {unfolded(r, i) && (
                 <div className="changes-section">
                 <div className="changes-base">
+                  {work ? (
+                    <span className="muted" title="Depuis le dernier commit">Le plus récent en haut</span>
+                  ) : (
                   <label>
                     <span className="muted">par rapport à </span>
                     <select value={r.base} onChange={(e) => setBases({ ...bases, [r.id]: e.target.value })}>
                       {[...new Set([r.base, ...r.bases])].map((b) => <option key={b}>{b}</option>)}
                     </select>
                   </label>
+                  )}
                   <button
                     title={r.live ? r.path : `Ouvre ${r.path}, qui est sur une autre branche en ce moment`}
                     onClick={() => edit(r)}
                   >
                     Ouvrir dans VS Code
                   </button>
-                  <button className={prFor === r.id ? 'primary' : ''} onClick={() => setPrFor(prFor === r.id ? null : r.id)}>
-                    Pull request
-                  </button>
+                  {!work && (
+                    <button className={prFor === r.id ? 'primary' : ''} onClick={() => setPrFor(prFor === r.id ? null : r.id)}>
+                      Pull request
+                    </button>
+                  )}
                 </div>
-                {prFor === r.id && (
+                {!work && prFor === r.id && (
                   <PullRequest key={`${r.id}:${r.base}:${r.commits.length}`} session={session} repo={r} canAsk={isOpen} onAskCommit={() => askCommit(r)} onDone={() => setPrFor(null)} />
                 )}
-                {r.files.length === 0 && <div className="muted changes-none">Aucun fichier modifié</div>}
+                {r.files.length === 0 && (
+                  <div className="muted changes-none">
+                    {work && !r.live ? "Branche ouverte dans aucun dossier : rien de non commité" : work ? 'Tout est commité' : 'Aucun fichier modifié'}
+                  </div>
+                )}
                 {r.files.map((f) => (
                   <button
                     key={f.path}
-                    className={'changes-file' + (sel?.repo === r.id && sel.file === f.path ? ' selected' : '')}
-                    title={`${f.path}\n${KIND[f.kind][1]}\nDouble-clic : ouvrir dans VS Code`}
+                    className={'changes-file' + (sel?.repo === r.id && sel.file === f.path ? ' selected' : '') + (f.changedAt && now - f.changedAt < RECENT ? ' recent' : '')}
+                    title={`${f.path}\n${KIND[f.kind][1]}${f.changedAt ? `\nModifié ${new Date(f.changedAt).toLocaleString('fr-FR')}` : ''}\nDouble-clic : ouvrir dans VS Code`}
                     onClick={() => setSel({ repo: r.id, file: f.path })}
                     onDoubleClick={() => edit(r, f.path)}
                   >
@@ -231,6 +270,7 @@ export function Changes({ session, isOpen, onClose }: { session: Session; isOpen
                     </span>
                     {f.added > 0 && <span className="plus">+{f.added}</span>}
                     {f.removed > 0 && <span className="minus">−{f.removed}</span>}
+                    {f.changedAt !== undefined && <span className="muted when">{ago(f.changedAt, now)}</span>}
                   </button>
                 ))}
                 </div>
@@ -241,7 +281,10 @@ export function Changes({ session, isOpen, onClose }: { session: Session; isOpen
           <div className="changes-diff">
             {selected && selectedFile && (
               <div className="diff-path">
-                <span>{selectedFile.path}</span>
+                <span>
+                  {selectedFile.path}
+                  {work && <span className="muted"> · par rapport au dernier commit</span>}
+                </span>
                 <button
                   title={selected.live && selectedFile.kind !== 'deleted' ? 'Ouvre le projet et ce fichier, à la première ligne modifiée' : 'Cette version n\'est dans aucun dossier : VS Code montre la comparaison, en lecture seule'}
                   onClick={() => edit(selected, selectedFile.path)}
