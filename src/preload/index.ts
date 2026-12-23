@@ -1,5 +1,5 @@
-import { contextBridge, ipcRenderer } from 'electron'
-import type { Activities, AgentGroup, Browser, BrowserPref, ClaudeEvent, Limits, MenuAction, PlanInfo, ProjectWorktree, RepoChanges, SearchHit, Store, Subagent, SubagentPage, Worktree, WorktreeStatus } from '../shared/types'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type { Activities, AgentGroup, Browser, BrowserPref, ClaudeEvent, Limits, MenuAction, PlanInfo, ProjectWorktree, RepoChanges, SearchHit, SessionStatus, Store, Subagent, SubagentPage, Worktree, WorktreeStatus } from '../shared/types'
 
 const on = (channel: string, cb: (...a: any[]) => void) => {
   const h = (_e: unknown, ...a: any[]) => cb(...a)
@@ -50,10 +50,18 @@ const api = {
   runSchedule: (id: string) => ipcRenderer.invoke('schedule:run', id),
   onClaudeEvent: (cb: (id: string, e: ClaudeEvent) => void) => on('claude:event', cb),
   getActivities: (): Promise<Activities> => ipcRenderer.invoke('activity:get'),
-  setViewed: (id: string | null) => ipcRenderer.send('activity:viewed', id),
+  setViewed: (ids: string[]) => ipcRenderer.send('activity:viewed', ids),
   reportScreen: (id: string, busy: boolean) => ipcRenderer.send('activity:screen', id, busy),
   onActivities: (cb: (a: Activities) => void) => on('activity:changed', cb),
   onOpenSession: (cb: (id: string) => void) => on('session:open', cb),
+  onPtyReplay: (cb: (id: string, d: string) => void) => on('pty:replay', cb),
+  getResume: (): Promise<string[]> => ipcRenderer.invoke('app:resume'),
+  getPrevious: (): Promise<string[]> => ipcRenderer.invoke('sessions:previous'),
+  forgetPrevious: () => ipcRenderer.send('sessions:forgetPrevious'),
+  getStatuses: (): Promise<Record<string, SessionStatus>> => ipcRenderer.invoke('status:get'),
+  onStatuses: (cb: (s: Record<string, SessionStatus>) => void) => on('status:changed', cb),
+  pathOf: (file: File): string => webUtils.getPathForFile(file),
+  changesMoved: (id: string): Promise<boolean> => ipcRenderer.invoke('changes:moved', id),
   onPtyData: (cb: (id: string, d: string) => void) => on('pty:data', cb),
   onPtyStarted: (cb: (id: string) => void) => on('pty:started', cb),
   onPtyExit: (cb: (id: string) => void) => on('pty:exit', cb),

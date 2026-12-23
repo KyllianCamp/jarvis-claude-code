@@ -1,0 +1,26 @@
+// Au démarrage, Jarvis propose de rouvrir les discussions ouvertes la dernière fois.
+const fs = require('fs')
+exports.store = ({ session }) => ({ sessions: [session(1), session(2), session(3), session(4, { archived: true, archivedAt: Date.now() })] })
+exports.setup = ({ F, session }) => fs.writeFileSync(`${F}/data/ouvertes.json`, JSON.stringify([session(2).id, session(3).id, session(4).id]))
+exports.run = async (t) => {
+  const { ok, js, until, session } = t
+  const noted = () => JSON.parse(fs.readFileSync(`${t.F}/data/ouvertes.json`, 'utf8'))
+  ok('proposition au démarrage, sans les archives', await until(`document.querySelector('.reopen')?.innerText.includes('2 discussions')`), await js(`document.querySelector('.reopen')?.innerText`))
+  ok('rien n’est lancé sans accord', t.journal().length === 0)
+  await t.shot('reouverture')
+  ok('le bouton n’est caché par rien', await js(`(() => { const b = document.querySelector('.reopen .primary'), r = b.getBoundingClientRect(); return [r.left + 4, r.right - 4].every((x) => b.contains(document.elementFromPoint(x, r.top + r.height / 2))) })()`))
+  await t.click('Rouvrir', '.reopen')
+  ok('les deux sont relancées', await t.wait(async () => t.journal().filter((l) => l.startsWith('ouverte')).length === 2), t.journal())
+  const cols = t.journal().filter((l) => l.startsWith('ouverte')).map((l) => Number(l.split(' ')[2]))
+  ok('à la bonne largeur, même en arrière-plan', cols[0] === cols[1] && cols[0] > 90, cols)
+  ok('la première est affichée', await until(`document.querySelector('.sh-title')?.value === 'Discussion 2'`))
+  ok('la proposition disparaît', await until(`!document.querySelector('.reopen')`))
+  await js(`${t.row(3)}.click()`)
+  ok('l’autre s’affiche', await t.wait(async () => (await t.screen()).includes('Voir https://')))
+  await js(`document.querySelector('.stop-btn').click()`)
+  ok('une discussion arrêtée n’est plus retenue', await t.wait(async () => noted().join() === session(2).id), noted())
+  t.app.once('will-quit', (e) => e.preventDefault())
+  t.app.quit()
+  await t.sleep(800)
+  ok('quitter garde la liste pour la prochaine fois', noted().join() === session(2).id, noted())
+}

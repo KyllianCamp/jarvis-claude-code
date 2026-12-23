@@ -236,6 +236,34 @@ main { --top: 52px; position: relative; overflow: hidden; background: var(--wind
 
 /* Agents lancés par Claude : un onglet chacun, au-dessus du terminal. */
 main.with-tabs { --top: 88px; }
+/* Bandeau, onglets et boutons d'une discussion : posés sur le terminal sans l'empêcher de recevoir la souris. */
+.pane { position: absolute; inset: 0; pointer-events: none; } .pane > * { pointer-events: auto; }
+/* Côte à côte : chaque discussion occupe une moitié, la bordure colorée montre celle qui a le clavier. */
+.split > :is(.pane, .term-card):not(.with-tabs) { --top: 52px; }
+.split > .pane.left { right: 50%; } .split > .pane.right { left: 50%; }
+.split > .term-card.left { right: calc(50% + 5px); } .split > .term-card.right { left: calc(50% + 5px); }
+.split > .pane.left .subagent { right: 5px; } .split > .pane.right .subagent { left: 5px; }
+.split > .term-card.focused { border-color: color-mix(in srgb, var(--accent) 65%, transparent); }
+.split :is(.sh-ticket, .chip, .ctx-label) { display: none; }
+.sh-leave { padding: 0 7px !important; }
+.term-card.dropping { outline: 2px dashed var(--accent); outline-offset: -6px; }
+.sh-context { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sh-context .ring { width: 14px; height: 14px; margin-right: 3px; border-radius: 50%; background: conic-gradient(var(--c, var(--accent)) calc(var(--pct) * 1%), var(--line) 0); mask: radial-gradient(circle, transparent 4px, #000 4.5px); }
+.sh-context.warn { --c: #ea580c; color: var(--text); } .sh-context.high { --c: var(--error); color: var(--error); }
+.ctx-alert.warn { color: var(--text); } .ctx-alert.high { color: var(--error); }
+.find-bar { position: absolute; top: calc(var(--top) + 8px); right: 54px; z-index: 3; display: flex; align-items: center; gap: 4px; padding: 5px 6px 5px 10px; border: .5px solid var(--line); border-radius: var(--r-row); background: var(--glass-solid); box-shadow: 0 6px 20px rgb(0 0 0 / .25); font-size: 12px; animation: drop-in .25s var(--glide); }
+.find-bar input { width: 190px; min-width: 0; background: none; } .find-bar .muted { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
+.split .find-bar input { width: 120px; }
+.reopen { position: absolute; left: 20px; bottom: 20px; z-index: 5; display: flex; align-items: center; gap: 10px; width: max-content; max-width: min(620px, calc(100% - 310px)); /* l'encart des limites occupe le coin droit */ padding: 12px 14px 12px 18px; border: .5px solid var(--line); border-radius: var(--r-panel); background: var(--glass-solid); box-shadow: 0 10px 34px rgb(0 0 0 / .3); animation: rise-in .36s var(--glide); }
+.reopen > div { min-width: 0; margin-right: 6px; } .reopen .muted { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .reopen button { flex: none; }
+.undo { position: fixed; left: 50%; bottom: 22px; translate: -50% 0; z-index: 40; display: flex; align-items: center; gap: 14px; padding: 8px 9px 8px 18px; border: .5px solid var(--line); border-radius: 999px; background: var(--glass-solid); box-shadow: 0 10px 34px rgb(0 0 0 / .3); animation: rise-in .3s var(--glide); }
+.undo button { font-weight: 600; color: var(--accent); } .leaving .undo { animation: sink-out .17s ease-in forwards; }
+.item.beside { background: color-mix(in srgb, var(--sel) 45%, transparent); }
+.item .x.beside-btn:hover { color: var(--accent); }
+.archive-bar button { flex: 1 1 auto; min-width: 0; padding-inline: 4px; }
+.archive-bar .danger:hover { color: var(--error); }
+.item.archived > input { all: revert; flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+.item.archived > input::before, .item.archived > input::after { content: none; }
 .agent-tabs { position: absolute; top: 50px; left: 10px; right: 10px; z-index: 2; display: flex; gap: 6px; padding: 2px 0 6px; overflow-x: auto; scrollbar-width: none; }
 .agent-tab { flex: 0 1 auto; display: inline-flex; align-items: center; min-width: 92px; max-width: 270px; border-radius: 999px; background: var(--control); transition: background .2s; }
 .agent-tab:hover { background: var(--control-hover); } .agent-tab.on { background: var(--sel); }

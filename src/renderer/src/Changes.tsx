@@ -10,7 +10,8 @@ const SCOPES = [['session', 'Cette discussion'], ['all', 'Tout le dossier']] as 
 // « Non commité » : ce qui a changé depuis le dernier commit, le plus récent en haut.
 const MODES = [['branch', 'Toute la branche'], ['work', 'Non commité']] as const
 type Mode = (typeof MODES)[number][0]
-const REFRESH = 5000 // actualisation de la vue « Non commité » pendant qu'on la regarde
+const REFRESH = 5000 // vue « Non commité » : un fichier a-t-il changé dans les dépôts affichés ?
+const FULL_REFRESH = 30_000 // et relecture complète, pour les dépôts que Claude vient de commencer à modifier
 const RECENT = 2 * 60_000 // fichier marqué comme tout juste modifié
 const KIND: Record<FileChange['kind'], [string, string]> = {
   added: ['A', 'Ajouté'],
@@ -115,6 +116,7 @@ export function Changes({ session, isOpen, onClose }: { session: Session; isOpen
   const [mode, setMode] = useState<Mode>(() => (localStorage.getItem('changesMode') === 'work' ? 'work' : 'branch'))
   const work = mode === 'work'
   const [now, setNow] = useState(Date.now)
+  const readAt = useRef(0) // dernière lecture complète
   const root = useRef<HTMLDivElement>(null)
 
   useEffect(() => root.current?.focus(), [])
@@ -123,14 +125,23 @@ export function Changes({ session, isOpen, onClose }: { session: Session; isOpen
   // Vue « Non commité » : les fichiers changent pendant qu'on regarde (Claude, l'éditeur), on suit.
   useEffect(() => {
     if (!work) return
-    const t = setInterval(() => !document.hidden && setStamp((n) => n + 1), REFRESH)
+    let busy = false
+    const t = setInterval(async () => {
+      if (document.hidden || busy) return
+      busy = true
+      setNow(Date.now())
+      const moved = Date.now() - readAt.current > FULL_REFRESH || (await window.api.changesMoved(session.id).catch(() => true))
+      busy = false
+      if (moved) setStamp((n) => n + 1)
+    }, REFRESH)
     return () => clearInterval(t)
-  }, [work])
+  }, [work, session.id])
   useEffect(() => {
     let stale = false
     window.api.listChanges(session.id, bases, scope === 'all', work).then(
       (r) => {
         if (stale) return
+        readAt.current = Date.now()
         setNow(Date.now())
         setRepos(r)
         setError('')

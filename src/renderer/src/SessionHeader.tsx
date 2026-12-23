@@ -1,16 +1,21 @@
-import { useEffect, useState } from 'react'
-import type { Activities, Session, WorktreeStatus } from '../../shared/types'
+import { useEffect, useState, type CSSProperties } from 'react'
+import type { Activities, Session, SessionStatus, WorktreeStatus } from '../../shared/types'
 import { worktreeSummary } from './Worktree'
 import { TICKET_EXAMPLE, ticketsOf, ticketUrl } from './tickets'
 import { FILE_MANAGER, shortcut } from './platform'
+import { CloseIcon } from './icons'
 import { ActivityDot, ActivityLabel, shownState } from './activity'
+
+export const contextLevel = (pct: number) => (pct >= 85 ? ' high' : pct >= 70 ? ' warn' : '')
 
 // Bandeau de la discussion ouverte : titre modifiable, tickets Jira liés (plusieurs possibles).
 export function SessionHeader({
   session,
   isOpen,
   activities,
+  status,
   worktreeStatus,
+  onLeave,
   onRevealWorktree,
   onRemoveWorktree,
   changesShown,
@@ -24,7 +29,9 @@ export function SessionHeader({
   session: Session
   isOpen: boolean
   activities: Activities
+  status?: SessionStatus
   worktreeStatus?: WorktreeStatus
+  onLeave?: () => void
   onRevealWorktree: (path: string) => void
   onRemoveWorktree: () => void
   changesShown: boolean
@@ -113,6 +120,19 @@ export function SessionHeader({
           if (e.key === 'Escape') setAdd('')
         }}
       />
+      {status && (
+        <span
+          className={'sh-context' + contextLevel(status.context)}
+          title={
+            `Contexte utilisé : environ ${status.tokens.toLocaleString('fr-FR')} jetons sur ${status.size.toLocaleString('fr-FR')}\n` +
+            `Modèle : ${status.model}\nÉquivalent au tarif de l'API : ${status.cost.toLocaleString('fr-FR', { style: 'currency', currency: 'USD' })}` +
+            (status.context >= 70 ? '\n\nLa discussion approche de sa limite : /compact la résume pour faire de la place.' : '')
+          }
+        >
+          <span className="ring" style={{ '--pct': status.context } as CSSProperties} aria-hidden />
+          <span className="ctx-label">Contexte </span>{Math.round(status.context)} %
+        </span>
+      )}
       <button className={'sh-changes' + (changesShown ? ' on' : '')} title={`Voir les fichiers modifiés et créer la pull request (${shortcut('⌘D', 'Ctrl+Maj+D')})`} onClick={onChanges}>
         Modifications
       </button>
@@ -125,6 +145,9 @@ export function SessionHeader({
         <button className="sh-open" title="Relancer Claude sur cette discussion" onClick={onReopen}>
           Fermée · Rouvrir
         </button>
+      )}
+      {onLeave && (
+        <button className="sh-leave" title="Retirer ce côté (Claude continue)" aria-label="Retirer ce côté" onClick={onLeave}><CloseIcon /></button>
       )}
     </div>
   )

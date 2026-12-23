@@ -7,16 +7,26 @@ import { settingsFile } from './limits'
 import { sessionCwd, sessionTranscript } from './usage'
 import { ensureWorktree } from './worktrees'
 import { sessionEnded, sessionStarted } from './activity'
+import { noteOpen } from './reopen'
 
 const ptys = new Map<string, pty.IPty>()
 const starts = new Map<string, number>() // heure de lancement de Claude
+// Fin de ce que chaque terminal a reçu, pour le redessiner si l'affichage est rechargé.
+const outputs = new Map<string, { chunks: string[]; size: number }>()
+const MAX_OUTPUT = 1_000_000
 const starting = new Set<string>() // ouverture en cours (recréation d'un worktree)
 
 // Shell de login pour récupérer le PATH de l'utilisateur (l'app lancée depuis le Finder ne l'a pas).
 const shell = process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash')
 
 export async function openSession(win: BrowserWindow, sessionId: string, cols: number, rows: number): Promise<void> {
-  if (ptys.has(sessionId) || starting.has(sessionId)) return
+  if (starting.has(sessionId)) return
+  // Claude tourne déjà : l'affichage a été rechargé, on lui rend l'écran.
+  if (ptys.has(sessionId)) {
+    win.webContents.send('pty:replay', sessionId, outputs.get(sessionId)?.chunks.join('') ?? '')
+    resizePty(sessionId, cols, rows)
+    return
+  }
   let store = getStore()
   let session = store.sessions.find((s) => s.id === sessionId)
   let project = session && store.projects.find((p) => p.id === session!.projectId)
@@ -49,6 +59,7 @@ export async function openSession(win: BrowserWindow, sessionId: string, cols: n
   })
   ptys.set(sessionId, p)
   starts.set(sessionId, Date.now())
+  noteOpen(runningPtys())
 
   if (!session.started) {
     saveStore({
@@ -62,11 +73,20 @@ export async function openSession(win: BrowserWindow, sessionId: string, cols: n
   }
   send('pty:started', sessionId)
   sessionStarted(sessionId)
-  p.onData((d) => send('pty:data', sessionId, d))
+  const output = { chunks: [] as string[], size: 0 }
+  outputs.set(sessionId, output)
+  p.onData((d) => {
+    output.chunks.push(d)
+    output.size += d.length
+    while (output.size > MAX_OUTPUT && output.chunks.length > 1) output.size -= output.chunks.shift()!.length
+    send('pty:data', sessionId, d)
+  })
   p.onExit(() => {
     // Fermée puis rouverte aussitôt : un nouveau processus a déjà pris la place, ne pas l'effacer.
     if (ptys.has(sessionId) && ptys.get(sessionId) !== p) return
     ptys.delete(sessionId)
+    outputs.delete(sessionId)
+    noteOpen(runningPtys())
     sessionEnded(sessionId)
     send('pty:exit', sessionId)
   })
@@ -79,6 +99,8 @@ export const resizePty = (id: string, c: number, r: number) => ptys.get(id)?.res
 export const closePty = (id: string) => {
   ptys.get(id)?.kill()
   ptys.delete(id)
+  outputs.delete(id)
+  noteOpen(runningPtys())
 }
 export const killAll = () => {
   ptys.forEach((p) => {
@@ -89,4 +111,5 @@ export const killAll = () => {
     }
   })
   ptys.clear()
+  outputs.clear()
 }

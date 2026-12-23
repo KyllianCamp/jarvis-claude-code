@@ -5,10 +5,10 @@ import { getStore } from './store'
 // Ce que fait Claude dans chaque discussion ouverte, et ce que l'utilisateur n'a pas encore vu.
 const states = new Map<string, ActivityState>()
 const unread = new Set<string>()
-let viewed: string | null = null // discussion affichée dans Jarvis
+let viewed: string[] = [] // discussions affichées dans Jarvis, celle qui a le clavier en premier
 let getWin: () => BrowserWindow | null = () => null
 
-const isLooking = (id: string) => viewed === id && !!getWin()?.isVisible() && !!getWin()?.isFocused()
+const isLooking = (id: string) => viewed.includes(id) && !!getWin()?.isVisible() && !!getWin()?.isFocused()
 
 export const activities = (): Activities => Object.fromEntries([...states].map(([id, state]) => [id, { state, unread: unread.has(id) }]))
 
@@ -27,12 +27,15 @@ function set(id: string, state: ActivityState) {
 
 export function startActivity(win: () => BrowserWindow | null) {
   getWin = win
-  app.on('browser-window-focus', () => viewed && setViewed(viewed))
+  app.on('browser-window-focus', () => setViewed(viewed))
 }
 
-export function setViewed(id: string | null) {
-  viewed = id
-  if (id && isLooking(id) && unread.delete(id)) publish()
+export const viewedSessions = () => viewed
+
+export function setViewed(ids: string[]) {
+  viewed = ids
+  const seen = ids.filter((id) => isLooking(id) && unread.delete(id))
+  if (seen.length) publish()
 }
 
 // Claude vient d'être lancé, ou s'est arrêté.

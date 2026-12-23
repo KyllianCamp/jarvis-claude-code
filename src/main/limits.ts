@@ -1,21 +1,23 @@
 import { app } from 'electron'
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
+import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, watch, writeFileSync } from 'fs'
 import { join } from 'path'
 import { execFile } from 'child_process'
 import { homedir, userInfo } from 'os'
-import type { Limits, LimitWindow } from '../shared/types'
+import type { Limits, LimitWindow, SessionStatus } from '../shared/types'
 import { claudeHooks } from './hooks'
+import { getStore } from './store'
 
 const dir = () => join(app.getPath('userData'), 'statusline')
 const statusFile = () => join(dir(), 'last-status.json')
 // Dernier état contenant rate_limits : une session sans réponse encore n'envoie pas ce champ et ne doit pas l'effacer.
 const limitsFile = () => join(dir(), 'last-limits.json')
+const sessionsDir = () => join(dir(), 'discussions') // dernier état de chaque discussion
 export const settingsFile = () => join(dir(), 'settings.json')
 
 // Claude Code envoie son état (dont rate_limits) en JSON sur stdin du script statusLine.
 // Le script le dépose tel quel dans un fichier que l'app relit.
 export function setupStatusline(): void {
-  mkdirSync(dir(), { recursive: true })
+  mkdirSync(sessionsDir(), { recursive: true })
   const script = join(dir(), 'statusline.sh')
   writeFileSync(
     script,
@@ -25,10 +27,55 @@ printf '%s' "$input" > "${statusFile()}"
 case "$input" in
   *'"rate_limits"'*) printf '%s' "$input" > "${limitsFile()}.tmp" && mv "${limitsFile()}.tmp" "${limitsFile()}" ;;
 esac
+if [ -n "$JARVIS_SESSION" ]; then
+  f="${sessionsDir()}/$JARVIS_SESSION"
+  printf '%s' "$input" > "$f.tmp" && mv "$f.tmp" "$f.json"
+fi
 `
   )
   chmodSync(script, 0o755)
   writeFileSync(settingsFile(), JSON.stringify({ statusLine: { type: 'command', command: JSON.stringify(script) }, hooks: claudeHooks() }))
+}
+
+// Contexte utilisé, modèle et coût de chaque discussion.
+export function sessionStatuses(): Record<string, SessionStatus> {
+  const out: Record<string, SessionStatus> = {}
+  for (const f of readdirSync(sessionsDir())) {
+    if (!f.endsWith('.json')) continue
+    try {
+      const s = JSON.parse(readFileSync(join(sessionsDir(), f), 'utf8'))
+      const c = s.context_window
+      if (c?.used_percentage == null) continue // pas encore de réponse
+      out[f.slice(0, -'.json'.length)] = {
+        context: Number(c.used_percentage) || 0,
+        size: Number(c.context_window_size) || 0,
+        tokens: Math.round(((Number(c.used_percentage) || 0) / 100) * (Number(c.context_window_size) || 0)),
+        model: String(s.model?.display_name ?? ''),
+        cost: Number(s.cost?.total_cost_usd) || 0
+      }
+    } catch {
+      /* fichier illisible : ignoré */
+    }
+  }
+  return out
+}
+
+export function watchStatuses(onChange: (s: Record<string, SessionStatus>) => void): void {
+  // Discussions supprimées depuis.
+  const known = new Set(getStore().sessions.map((s) => s.id))
+  for (const f of readdirSync(sessionsDir())) if (!known.has(f.split('.')[0])) rmSync(join(sessionsDir(), f), { force: true })
+  let timer: NodeJS.Timeout | undefined
+  let last = ''
+  // Claude écrit plusieurs fois par seconde pendant qu'il travaille.
+  watch(sessionsDir(), () => {
+    timer ??= setTimeout(() => {
+      timer = undefined
+      const next = sessionStatuses()
+      const text = JSON.stringify(next)
+      if (text !== last) onChange(next)
+      last = text
+    }, 500)
+  })
 }
 
 const readRateLimits = (file: string) => {

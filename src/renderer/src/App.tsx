@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { type Activities, type AgentGroup, type MenuAction, type PlanInfo, type Project, type Schedule, type Session, type Store, type ProjectWorktree, type SearchHit, type Worktree, type WorktreeStatus } from '../../shared/types'
+import { type Activities, type AgentGroup, type MenuAction, type PlanInfo, type Project, type Schedule, type Session, type Store, type ProjectWorktree, type SearchHit, type SessionStatus, type Worktree, type WorktreeStatus } from '../../shared/types'
 import { Terminal, terminals } from './Terminal'
 import { Schedules } from './Schedules'
 import { PlansList, PlanView } from './Plans'
 import { AgentFilesList, AgentFileView, confirmLeaveAgentFile } from './AgentFiles'
 import { ago } from './util'
-import { CloseIcon, PlusIcon, PowerIcon, RestoreIcon, SettingsIcon, SidebarIcon } from './icons'
-import { SessionHeader } from './SessionHeader'
+import { BesideIcon, CloseIcon, PlusIcon, PowerIcon, RestoreIcon, SettingsIcon, SidebarIcon } from './icons'
+import { contextLevel } from './SessionHeader'
+import { SessionPane, type Side } from './SessionPane'
 import { ActivityDot, ActivityLabel, needsYou, shownState } from './activity'
 import { keysIn, TICKET_EXAMPLE, ticketsOf, ticketUrl } from './tickets'
 import { LimitsWidget } from './ActivityWidget'
@@ -14,18 +15,29 @@ import { Changes } from './Changes'
 import { AnimatedList, Presence, Segmented, slideColumns } from './motion'
 import { shortcut } from './platform'
 import { Settings, useBrowser, usePalette, useTheme } from './Settings'
-import { SubagentTabs, SubagentView, useSubagents } from './Subagents'
 import { WorktreeBadge } from './Worktree'
 
 const uuid = () => crypto.randomUUID()
 const TABS = [['sessions', 'Discussions'], ['plans', 'Plans'], ['agents', 'Agents'], ['schedules', 'Tâches']] as const
 type View = (typeof TABS)[number][0]
 const DEFAULT_TITLE = 'Nouvelle discussion'
+const UNDO_MS = 8000 // temps laissé pour annuler
+const CONTEXT_ALERT = 70 // à partir de là, le contexte utilisé apparaît aussi dans la liste
 
 export function App() {
   const [store, setStore] = useState<Store>({ projects: [], sessions: [], schedules: [] })
   const [projectId, setProjectId] = useState<string | null>(null)
   const [activeId, setActiveId] = useState<string | null>(null)
+  // Seconde discussion, affichée à côté de l'active (à sa gauche ou à sa droite).
+  const [sideId, setSideId] = useState<string | null>(null)
+  const [sideLeft, setSideLeft] = useState(false)
+  const [findId, setFindId] = useState<string | null>(null) // discussion où l'on cherche
+  const [tabsOf, setTabsOf] = useState<Record<string, boolean>>({}) // discussions affichées qui ont des onglets d'agents
+  const [statuses, setStatuses] = useState<Record<string, SessionStatus>>({}) // contexte utilisé, modèle, coût
+  const [previous, setPrevious] = useState<string[]>([]) // ouvertes la dernière fois que Jarvis tournait
+  const [showArchived, setShowArchived] = useState(false) // liste des discussions archivées
+  const [picked, setPicked] = useState<Set<string>>(new Set()) // archives cochées
+  const [undo, setUndo] = useState<{ text: string; sessions: Session[] } | null>(null)
   const [opened, setOpened] = useState<string[]>([]) // sessions dont le terminal est monté
   const [running, setRunning] = useState<Set<string>>(new Set()) // discussions ouvertes : processus Claude actif
   const [gen, setGen] = useState<Record<string, number>>({}) // incrémenté pour relancer un terminal terminé
@@ -62,7 +74,6 @@ export function App() {
   const [contentHits, setContentHits] = useState<Map<string, SearchHit>>(new Map()) // discussions dont le contenu correspond
   const [mtimes, setMtimes] = useState<Record<string, number>>({})
   const [now, setNow] = useState(Date.now())
-  const [showArchived, setShowArchived] = useState(false) // liste des discussions archivées
   const [wtStatus, setWtStatus] = useState<Record<string, WorktreeStatus>>({}) // état git des worktrees des discussions
   const [repos, setRepos] = useState<Record<string, string[]>>({}) // dépôts git par projet : lui-même, ou ceux qu'il contient
   const [changesId, setChangesId] = useState<string | null>(null) // discussion dont on affiche les modifications
@@ -72,6 +83,15 @@ export function App() {
 
   useEffect(() => {
     loadFromMain()
+      // Après un plantage de l'affichage : on revient à la discussion qui était à l'écran.
+      .then(() => window.api.getResume())
+      .then(([id, other]) => {
+        if (id) revealRef.current(id)
+        else window.api.getPrevious().then(setPrevious)
+        if (!other) return
+        setOpened((o) => [...new Set([...o, other])])
+        setSideId(other)
+      })
     return window.api.onStoreChanged(loadFromMain)
   }, [])
 
@@ -99,7 +119,17 @@ export function App() {
     window.api.getActivities().then(setActivities)
     return window.api.onActivities(setActivities)
   }, [])
-  useEffect(() => window.api.setViewed(view === 'sessions' ? activeId : null), [view, activeId])
+  useEffect(() => {
+    window.api.getStatuses().then(setStatuses)
+    return window.api.onStatuses(setStatuses)
+  }, [])
+  useEffect(() => window.api.setViewed(view === 'sessions' ? [activeId, sideId].filter((id) => id !== null) : []), [view, activeId, sideId])
+  useEffect(() => {
+    if (!undo) return
+    const t = setTimeout(() => setUndo(null), UNDO_MS)
+    return () => clearTimeout(t)
+  }, [undo])
+  useEffect(() => setPicked(new Set()), [projectId, showArchived])
   // Clic sur une notification.
   useEffect(() => window.api.onOpenSession((id) => revealRef.current(id)), [])
 
@@ -269,12 +299,57 @@ export function App() {
     refreshWorktrees()
   }
 
-  const openSession = (id: string) => {
-    setView('sessions')
+  // Monte le terminal d'une discussion, ce qui lance Claude s'il ne tourne pas.
+  const mount = (id: string) => {
     // Terminal encore monté mais processus terminé : on le remonte pour relancer Claude.
     if (opened.includes(id) && !running.has(id)) setGen((g) => ({ ...g, [id]: (g[id] ?? 0) + 1 }))
     setOpened((o) => (o.includes(id) ? o : [...o, id]))
+    setPrevious((p) => p.filter((x) => x !== id))
+  }
+
+  const openSession = (id: string) => {
+    setView('sessions')
+    mount(id)
+    if (id === sideId) focusSide()
+    else setActiveId(id)
+  }
+
+  // Les deux côtés gardent leur place : seul celui qui a le clavier change.
+  const focusSide = () => {
+    if (!sideId) return
+    const s = storeRef.current.sessions.find((x) => x.id === sideId)
+    if (s) setProjectId(s.projectId)
+    setActiveId(sideId)
+    setSideId(activeId)
+    setSideLeft(!sideLeft)
+  }
+
+  // Ouvre une discussion à côté de l'active, à la place de celle qui s'y trouvait.
+  const openBeside = (id: string) => {
+    if (!activeId || id === activeId) return openSession(id)
+    setView('sessions')
+    mount(id)
+    setSideId(activeId)
+    setSideLeft(sideId ? !sideLeft : true)
     setActiveId(id)
+    const s = storeRef.current.sessions.find((x) => x.id === id)
+    if (s) setProjectId(s.projectId)
+    setTimeout(() => terminals.get(id)?.focus(), 50)
+  }
+
+  // Retire une discussion de l'écran ; l'autre côté, s'il y en a un, prend toute la place.
+  const leave = (id: string) => {
+    if (id === activeId) setActiveId(sideId)
+    if (id === activeId || id === sideId) setSideId(null)
+    if (id === findId) setFindId(null)
+  }
+
+  const reopenPrevious = () => {
+    const [first, ...others] = previous
+    setPrevious([])
+    window.api.forgetPrevious()
+    setOpened((o) => [...new Set([...o, ...others])])
+    revealSession(first)
   }
 
   const revealSession = (id: string) => {
@@ -289,7 +364,7 @@ export function App() {
   const closeSession = (id: string) => {
     window.api.closePty(id)
     setOpened((o) => o.filter((x) => x !== id))
-    if (activeId === id) setActiveId(null)
+    leave(id)
   }
 
   const patchSession = (id: string, patch: Partial<Session>) =>
@@ -311,22 +386,41 @@ export function App() {
 
   // « Supprimer » archive : la discussion disparaît des listes, puis est effacée après 15 jours.
   const archiveSession = (id: string) => {
-    const s = store.sessions.find((x) => x.id === id)
-    if (s?.worktree && wtStatus[id]?.exists !== false && confirm(`Supprimer aussi le worktree ${s.worktree.branch} ? (la branche est conservée)`))
+    const s = storeRef.current.sessions.find((x) => x.id === id)
+    if (!s) return
+    if (running.has(id) && !confirm('Archiver cette discussion ? Claude y sera arrêté.')) return
+    if (s.worktree && wtStatus[id]?.exists !== false && confirm(`Supprimer aussi le worktree ${s.worktree.branch} ? (la branche est conservée)`))
       dropWorktree(id)
-    window.api.closePty(id)
-    setOpened((o) => o.filter((x) => x !== id))
-    if (activeId === id) setActiveId(null)
+    closeSession(id)
     patchSession(id, { archived: true, archivedAt: Date.now() })
+    setUndo({ text: 'Discussion archivée', sessions: [s] })
   }
 
-  const restoreSession = (id: string) => patchSession(id, { archived: false, archivedAt: undefined })
+  const unpick = (ids: string[]) => setPicked((p) => new Set([...p].filter((id) => !ids.includes(id))))
 
-  const deleteSession = (id: string) => {
-    window.api.closePty(id)
-    setOpened((o) => o.filter((x) => x !== id))
-    if (activeId === id) setActiveId(null)
-    update({ sessions: store.sessions.filter((s) => s.id !== id) })
+  const restoreSessions = (ids: string[]) => {
+    const cur = storeRef.current
+    setUndo({ text: ids.length > 1 ? `${ids.length} discussions restaurées` : 'Discussion restaurée', sessions: cur.sessions.filter((s) => ids.includes(s.id)) })
+    update({ sessions: cur.sessions.map((s) => (ids.includes(s.id) ? { ...s, archived: false, archivedAt: undefined } : s)) })
+    unpick(ids)
+  }
+
+  const deleteSessions = (ids: string[]) => {
+    if (ids.length > 1 && !confirm(`Supprimer définitivement ces ${ids.length} discussions archivées ?`)) return
+    ids.forEach(closeSession)
+    const cur = storeRef.current
+    setUndo({ text: ids.length > 1 ? `${ids.length} discussions supprimées` : 'Discussion supprimée', sessions: cur.sessions.filter((s) => ids.includes(s.id)) })
+    update({ sessions: cur.sessions.filter((s) => !ids.includes(s.id)) })
+    unpick(ids)
+  }
+
+  // Remet les discussions telles qu'elles étaient avant la dernière action.
+  const cancelLast = () => {
+    if (!undo) return
+    const before = new Map(undo.sessions.map((s) => [s.id, s]))
+    const cur = storeRef.current.sessions
+    update({ sessions: [...cur.map((s) => before.get(s.id) ?? s), ...undo.sessions.filter((s) => !cur.some((x) => x.id === s.id))] })
+    setUndo(null)
   }
 
   const project = store.projects.find((p) => p.id === projectId)
@@ -344,6 +438,7 @@ export function App() {
     .filter((s) => s.projectId === projectId)
     .filter((s) => !onlyOpen || running.has(s.id))
     .sort((a, b) => lastActivity(b) - lastActivity(a))
+  const archivedHere = archivedAll.filter((s) => s.projectId === projectId)
   const countOf = (pid: string) => live.filter((s) => s.projectId === pid).length
   const waitingOf = (pid: string) => live.filter((s) => s.projectId === pid && needsYou(s.id, activities)).length
   const openCountOf = (pid: string) => live.filter((s) => s.projectId === pid && running.has(s.id)).length
@@ -369,7 +464,13 @@ export function App() {
     } else if (action === 'next') step(openOrder, 1)
     else if (action === 'previous') step(openOrder, -1)
     else if (action === 'waiting') step(openOrder.filter((s) => needsYou(s.id, activities)), 1)
-    else if (action === 'changes' && active) setChangesId(changesId === active ? null : active)
+    else if (action === 'find' && active) setFindId(findId === active ? null : active)
+    else if (action === 'beside' && active) {
+      // Déjà côte à côte : on revient à une seule. Sinon, avec la prochaine discussion ouverte.
+      const other = openOrder[(openOrder.findIndex((s) => s.id === active) + 1) % openOrder.length]
+      if (sideId) leave(sideId)
+      else if (other && other.id !== active) openBeside(other.id)
+    } else if (action === 'changes' && active) setChangesId(changesId === active ? null : active)
     else if (action === 'close' && active && running.has(active)) closeSession(active)
   }
   const menuRef = useRef(onMenu)
@@ -378,16 +479,12 @@ export function App() {
 
   const tabs = <Segmented className="tabs" options={TABS} value={view} onChange={(v) => confirmLeaveAgentFile() && setView(v)} />
 
-  // Agents lancés par Claude dans la discussion affichée : un onglet chacun.
-  const [subagentId, setSubagentId] = useState<string | null>(null)
-  const [subagents, hideSubagents] = useSubagents(view === 'sessions' && activeId && running.has(activeId) ? activeId : null, subagentId)
-  const subagent = subagents.find((a) => a.id === subagentId)
-  useEffect(() => setSubagentId(null), [activeId])
-  const showSubagent = (id: string | null) => {
-    setSubagentId(id)
-    setChangesId(null)
-    if (!id && activeId) terminals.get(activeId)?.focus()
-  }
+  // Discussions à l'écran, de gauche à droite.
+  const panes = (view !== 'sessions' ? [] : sideId && sideLeft ? [sideId, activeId] : [activeId, sideId])
+    .map((id) => store.sessions.find((s) => s.id === id))
+    .filter((s) => s !== undefined)
+  const sideOf = (id: string): Side => (panes.length < 2 ? 'full' : panes[0].id === id ? 'left' : 'right')
+  const split = panes.length > 1
 
   // Sens d'entrée des pages : du côté de l'onglet choisi ; simple fondu si l'on change de projet ou de discussion.
   const shown = useRef({ view, dir: 0 })
@@ -559,9 +656,26 @@ export function App() {
                     title="Discussions archivées (supprimées définitivement après 15 jours)"
                     onClick={() => setShowArchived(!showArchived)}
                   >
-                    Archives{archivedAll.filter((s) => s.projectId === projectId).length > 0 && ` (${archivedAll.filter((s) => s.projectId === projectId).length})`}
+                    Archives{archivedHere.length > 0 && ` (${archivedHere.length})`}
                   </button>
                 </div>
+                {showArchived && archivedHere.length > 0 && (
+                  <div className="toolbar archive-bar">
+                    <button onClick={() => setPicked(picked.size === archivedHere.length ? new Set() : new Set(archivedHere.map((s) => s.id)))}>
+                      {picked.size === archivedHere.length ? 'Aucune' : 'Toutes'}
+                    </button>
+                    {picked.size > 0 ? (
+                      <>
+                        <button onClick={() => restoreSessions([...picked])}>Restaurer ({picked.size})</button>
+                        <button className="danger" onClick={() => deleteSessions([...picked])}>Supprimer ({picked.size})</button>
+                      </>
+                    ) : (
+                      <button className="danger" title="Supprime définitivement toutes les archives de ce projet" onClick={() => deleteSessions(archivedHere.map((s) => s.id))}>
+                        Tout vider
+                      </button>
+                    )}
+                  </div>
+                )}
                 <AnimatedList key={`${projectId}:${showArchived}`} className="session-list">
                 {!showArchived && (
                   <div className="new-session-row">
@@ -613,10 +727,20 @@ export function App() {
                 {sessions.map((s) => (
                   <div
                     key={s.id}
-                    className={'item session' + (s.id === activeId ? ' selected' : '') + (s.archived ? ' archived' : '')}
+                    className={'item session' + (s.id === activeId ? ' selected' : s.id === sideId ? ' beside' : '') + (s.archived ? ' archived' : '')}
                     onClick={() => openSession(s.id)}
                   >
-                    <ActivityDot state={shownState(s.id, activities)} />
+                    {s.archived ? (
+                      <input
+                        type="checkbox"
+                        aria-label={`Cocher ${s.title}`}
+                        checked={picked.has(s.id)}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={() => setPicked((p) => (p.has(s.id) ? new Set([...p].filter((x) => x !== s.id)) : new Set(p).add(s.id)))}
+                      />
+                    ) : (
+                      <ActivityDot state={shownState(s.id, activities)} />
+                    )}
                     <div className="title-wrap">
                     <span className="title">{s.title}</span>
                       <div className="ago">
@@ -624,6 +748,11 @@ export function App() {
                         {s.archived && s.archivedAt
                           ? `Supprimée dans ${Math.max(0, Math.ceil((s.archivedAt + 15 * 86400000 - now) / 86400000))} j`
                           : ago(lastActivity(s), now)}
+                        {running.has(s.id) && statuses[s.id]?.context >= CONTEXT_ALERT && (
+                          <span className={'ctx-alert' + contextLevel(statuses[s.id].context)} title="Part du contexte déjà utilisée par cette discussion">
+                            {' · '}contexte {Math.round(statuses[s.id].context)} %
+                          </span>
+                        )}
                         {s.worktree && <WorktreeBadge wt={s.worktree} st={wtStatus[s.id]} />}
                         {ticketsOf(s).map((k) => (
                           <span key={k}>
@@ -648,7 +777,7 @@ export function App() {
                           title="Restaurer"
                           onClick={(e) => {
                             e.stopPropagation()
-                            restoreSession(s.id)
+                            restoreSessions([s.id])
                           }}
                         >
                           <RestoreIcon />
@@ -658,7 +787,7 @@ export function App() {
                           title="Supprimer définitivement"
                           onClick={(e) => {
                             e.stopPropagation()
-                            confirm('Supprimer définitivement cette discussion ?') && deleteSession(s.id)
+                            deleteSessions([s.id])
                           }}
                         >
                           <CloseIcon />
@@ -666,6 +795,18 @@ export function App() {
                       </>
                     ) : (
                       <>
+                      {activeId && s.id !== activeId && s.id !== sideId && (
+                        <button
+                          className="x beside-btn"
+                          title="Ouvrir à côté de la discussion affichée"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            openBeside(s.id)
+                          }}
+                        >
+                          <BesideIcon />
+                        </button>
+                      )}
                       {running.has(s.id) && (
                         <button
                           className="x close-session"
@@ -683,7 +824,7 @@ export function App() {
                         title="Archiver (suppression définitive après 15 jours)"
                         onClick={(e) => {
                           e.stopPropagation()
-                          confirm('Archiver cette discussion ? Elle sera supprimée définitivement après 15 jours.') && archiveSession(s.id)
+                          archiveSession(s.id)
                         }}
                       >
                         <CloseIcon />
@@ -698,7 +839,7 @@ export function App() {
         </>
       </aside>
 
-      <main className={subagents.length ? 'with-tabs' : ''}>
+      <main className={(split ? 'split' : '') + (panes.some((s) => tabsOf[s.id]) ? ' with-tabs' : '')}>
         {view === 'plans' && <PlanView key={planFile} file={planFile} />}
         {view === 'agents' && <AgentFileView path={agentFile} />}
         {view === 'schedules' && (
@@ -710,31 +851,44 @@ export function App() {
           />
         )}
         {opened.map((id) => (
-          <Terminal key={`${id}:${gen[id] ?? 0}`} sessionId={id} theme={theme} palette={palette} active={view === 'sessions' && id === activeId} />
-        ))}
-        {view === 'sessions' && activeId && store.sessions.find((x) => x.id === activeId) && (
-          <SessionHeader
-            key={activeId}
-            session={store.sessions.find((x) => x.id === activeId)!}
-            isOpen={running.has(activeId)}
-            activities={activities}
-            worktreeStatus={wtStatus[activeId]}
-            onRevealWorktree={(path) => window.api.reveal(path)}
-            onRemoveWorktree={() => confirm('Supprimer le dossier du worktree ? La branche est conservée et la discussion le recréera si vous la rouvrez.') && dropWorktree(activeId)}
-            changesShown={changesId === activeId}
-            onChanges={() => setChangesId(changesId === activeId ? null : activeId)}
-            onClose={() => closeSession(activeId)}
-            onReopen={() => openSession(activeId)}
-            onTitle={(title) => patchSession(activeId, { title, autoTitled: false })}
-            onAddTickets={(raw) => addTickets(activeId, raw)}
-            onRemoveTicket={(key) => {
-              const cur = store.sessions.find((x) => x.id === activeId)!
-              setTickets(activeId, ticketsOf(cur).filter((k) => k !== key))
-            }}
+          <Terminal
+            key={`${id}:${gen[id] ?? 0}`}
+            sessionId={id}
+            theme={theme}
+            palette={palette}
+            active={panes.some((s) => s.id === id)}
+            side={sideOf(id)}
+            focused={split && id === activeId}
+            tabs={!!tabsOf[id]}
+            onFocus={() => id === sideId && focusSide()}
           />
-        )}
-        {subagents.length > 0 && <SubagentTabs agents={subagents} shown={subagent?.id ?? null} onShow={showSubagent} onHide={hideSubagents} />}
-        {subagent && activeId && <SubagentView key={subagent.id} sessionId={activeId} agent={subagent} onClose={() => showSubagent(null)} />}
+        ))}
+        {panes.map((s) => (
+          <SessionPane
+            key={s.id}
+            session={s}
+            side={sideOf(s.id)}
+            isOpen={running.has(s.id)}
+            activities={activities}
+            status={statuses[s.id]}
+            worktreeStatus={wtStatus[s.id]}
+            changesShown={changesId === s.id && s.id === activeId}
+            finding={findId === s.id}
+            onFindClose={() => setFindId(null)}
+            onFocus={() => s.id === sideId && focusSide()}
+            onTabs={(shown) => setTabsOf((t) => (!!t[s.id] === shown ? t : { ...t, [s.id]: shown }))}
+            onLeave={split ? () => leave(s.id) : undefined}
+            onHideChanges={() => setChangesId(null)}
+            onRevealWorktree={(path) => window.api.reveal(path)}
+            onRemoveWorktree={() => confirm('Supprimer le dossier du worktree ? La branche est conservée et la discussion le recréera si vous la rouvrez.') && dropWorktree(s.id)}
+            onChanges={() => setChangesId(changesId === s.id ? null : s.id)}
+            onClose={() => closeSession(s.id)}
+            onReopen={() => openSession(s.id)}
+            onTitle={(title) => patchSession(s.id, { title, autoTitled: false })}
+            onAddTickets={(raw) => addTickets(s.id, raw)}
+            onRemoveTicket={(key) => setTickets(s.id, ticketsOf(s).filter((k) => k !== key))}
+          />
+        ))}
         <Presence show={view === 'sessions' && !!activeId && changesId === activeId}>
           {activeId && (
           <Changes
@@ -748,15 +902,32 @@ export function App() {
           />
           )}
         </Presence>
-        {view === 'sessions' && activeId && running.has(activeId) && !subagent && (
-          // Dans le coin de l'encart du terminal.
-          <button className="stop-btn" title="Arrêter la discussion (ferme le processus Claude)" onClick={() => closeSession(activeId)}>
-            <span />
-          </button>
+        {previous.length > 0 && (
+          <div className="reopen" role="status">
+            <div>
+              <strong>{previous.length > 1 ? `${previous.length} discussions étaient ouvertes` : 'Une discussion était ouverte'}</strong>
+              <div className="muted">{previous.map((id) => store.sessions.find((s) => s.id === id)?.title).filter(Boolean).join(' · ')}</div>
+            </div>
+            <button
+              onClick={() => {
+                setPrevious([])
+                window.api.forgetPrevious()
+              }}
+            >
+              Non merci
+            </button>
+            <button className="primary" onClick={reopenPrevious}>Rouvrir</button>
+          </div>
         )}
         {view === 'sessions' && !activeId && <div className="empty">Sélectionnez ou créez une discussion</div>}
       </main>
       <LimitsWidget />
+      <Presence show={!!undo}>
+        <div className="undo" role="status">
+          {undo?.text}
+          <button onClick={cancelLast}>Annuler</button>
+        </div>
+      </Presence>
       <Presence show={showSettings}>
         <Settings theme={themePref}
           onTheme={setThemePref}

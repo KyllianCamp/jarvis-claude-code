@@ -56,6 +56,9 @@ export interface Schedule {
   lastOutput?: string
 }
 
+// Résultat affiché pendant qu'une tâche tourne.
+export const RUNNING = 'En cours…'
+
 export interface Store {
   projects: Project[]
   sessions: Session[]
@@ -71,6 +74,15 @@ export interface LimitWindow {
 export interface Limits {
   fiveHour: LimitWindow | null
   sevenDay: LimitWindow | null
+}
+
+// État transmis par Claude Code pour une discussion.
+export interface SessionStatus {
+  context: number // part du contexte utilisée, 0-100
+  tokens: number // jetons dans le contexte
+  size: number // taille du contexte
+  model: string
+  cost: number // équivalent en dollars au tarif de l'API
 }
 
 export interface PlanInfo {
@@ -151,7 +163,7 @@ export interface SubagentPage {
 }
 
 // Commandes du menu de l'application, exécutées par l'interface.
-export type MenuAction = 'new' | 'search' | 'settings' | 'next' | 'previous' | 'waiting' | 'changes' | 'close' | 'nav'
+export type MenuAction = 'new' | 'search' | 'settings' | 'next' | 'previous' | 'waiting' | 'changes' | 'close' | 'nav' | 'find' | 'beside'
 
 export interface AgentFile {
   path: string // chemin absolu

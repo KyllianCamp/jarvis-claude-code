@@ -9,18 +9,43 @@ import { cleanEnv } from './env'
 import { getStore } from './store'
 import { touchedBy, type Target } from './touched'
 import { eachLimited } from './transcripts'
-import { gitRepos } from './worktrees'
+import { gitRepos, READ_ONLY } from './worktrees'
 
 const run = promisify(execFile)
 const MAX_DIFF = 400_000
 
 const git = async (cwd: string, ...args: string[]) =>
-  (await run('git', ['-C', cwd, '-c', 'core.quotepath=false', ...args], { maxBuffer: 64 << 20 })).stdout
+  (await run('git', [...READ_ONLY, '-C', cwd, '-c', 'core.quotepath=false', ...args], { maxBuffer: 64 << 20 })).stdout
 const line = async (cwd: string, ...args: string[]) => (await git(cwd, ...args)).trim()
 const attempt = (p: Promise<string>) => p.catch(() => '')
 
 // Branches affichées en dernier pour chaque discussion : l'interface ne peut désigner que l'une d'elles.
 const shown = new Map<string, Map<string, Target>>()
+
+// État des dépôts au moment de la dernière lecture, pour savoir si un fichier a changé depuis.
+const seen = new Map<string, string>()
+
+// Un seul appel git par dépôt : commit actuel, fichiers non commités, et leur heure de modification.
+async function stateOf(t: Target): Promise<string> {
+  const out = await attempt(git(t.path, 'status', '--porcelain=v2', '--branch', '-z', '--no-renames', '--untracked-files=all'))
+  const times: string[] = []
+  await eachLimited(out.split('\0'), async (l) => {
+    // « 1 » : suivi (8 champs avant le chemin), « u » : conflit (10), « ? » : nouveau (1)
+    const fields = { '1': 8, u: 10, '?': 1 }[l[0]]
+    if (!fields) return
+    const file = l.split(' ').slice(fields).join(' ')
+    const s = await stat(join(t.path, file)).catch(() => null)
+    times.push(`${file}:${s?.mtimeMs ?? ''}:${s?.size ?? ''}`)
+  }, 16)
+  return [t.id, out, ...times.sort()].join('\n')
+}
+const stateOfAll = async (targets: Iterable<Target>) => (await Promise.all([...targets].filter((t) => t.live).map(stateOf))).join('\n\n')
+
+// Quelque chose a-t-il changé dans les dépôts affichés depuis leur dernière lecture ?
+export async function changesMoved(sessionId: string): Promise<boolean> {
+  const targets = shown.get(sessionId)
+  return !targets || (await stateOfAll(targets.values())) !== seen.get(sessionId)
+}
 
 // `all` : tout le dossier du projet, plutôt que ce que la discussion a modifié.
 async function targetsFor(sessionId: string, all: boolean): Promise<Target[]> {
@@ -103,7 +128,7 @@ async function changedAt(root: string, file: string): Promise<number | undefined
   return undefined
 }
 
-async function changesOf(t: Target, chosenBase?: string, work = false): Promise<RepoChanges> {
+async function changesOf(t: Target, chosenBase?: string): Promise<RepoChanges> {
   const { path, branch } = t
   const [remotes, locals, originHead, remote] = await Promise.all([
     attempt(line(path, 'for-each-ref', '--format=%(refname:lstrip=3)', 'refs/remotes/origin')),
@@ -117,17 +142,37 @@ async function changesOf(t: Target, chosenBase?: string, work = false): Promise<
   const wanted = chosenBase ?? t.base
   const base =
     wanted === branch ? branch : [wanted, originHead.replace(/^origin\//, ''), 'development', 'main', 'master'].find((b) => b && bases.includes(b)) ?? branch
-  // Une branche ouverte dans aucun dossier n'a rien de non commité.
-  if (work && !t.live)
-    return { id: t.id, path, name: t.name, live: false, branch, base, bases, files: [], work, uncommitted: 0, commits: [], web: webUrl(remote) }
-  const from = await fromFor(t, base, work)
+  const from = await startPoint(t, base)
 
-  const [numstat, names, untracked, dirty, log] = await Promise.all([
+  const [files, dirty, log] = await Promise.all([
+    filesOf(t, from),
+    !t.live ? '' : git(path, 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=all'),
+    line(path, 'log', '--reverse', '--format=%s', '-n', '50', `${from}..${tip(t)}`)
+  ])
+  files.sort((a, b) => a.path.localeCompare(b.path))
+  return {
+    id: t.id,
+    path,
+    name: t.name,
+    live: t.live,
+    branch,
+    base,
+    bases,
+    files,
+    work: false,
+    uncommitted: dirty.split('\0').filter(Boolean).length,
+    commits: lines(log),
+    web: webUrl(remote)
+  }
+}
+
+// Fichiers qui diffèrent de `from`, nouveaux fichiers compris.
+async function filesOf(t: Target, from: string): Promise<FileChange[]> {
+  const { path } = t
+  const [numstat, names, untracked] = await Promise.all([
     git(path, 'diff', '--numstat', '--no-renames', '-z', ...compared(t, from)),
     git(path, 'diff', '--name-status', '--no-renames', '-z', ...compared(t, from)),
-    t.live ? git(path, 'ls-files', '--others', '--exclude-standard', '-z') : '',
-    !t.live ? '' : git(path, 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=all'),
-    work ? '' : line(path, 'log', '--reverse', '--format=%s', '-n', '50', `${from}..${tip(t)}`)
+    t.live ? git(path, 'ls-files', '--others', '--exclude-standard', '-z') : ''
   ])
   const counts = new Map<string, [string, string]>()
   for (const l of numstat.split('\0').filter(Boolean)) {
@@ -138,32 +183,38 @@ async function changesOf(t: Target, chosenBase?: string, work = false): Promise<
   const tokens = names.split('\0')
   for (let i = 0; i + 1 < tokens.length; i += 2) {
     const c = counts.get(tokens[i + 1])
+    // Fichier réenregistré à l'identique : git le cite, mais sans aucune différence.
+    if (!c) continue
     files.push({
       path: tokens[i + 1],
       kind: tokens[i] === 'A' ? 'added' : tokens[i] === 'D' ? 'deleted' : 'modified',
       // « - » : fichier binaire
-      added: Number(c?.[0]) || 0,
-      removed: Number(c?.[1]) || 0
+      added: Number(c[0]) || 0,
+      removed: Number(c[1]) || 0
     })
   }
   for (const p of untracked.split('\0').filter(Boolean)) files.push({ path: p, kind: 'untracked', added: 0, removed: 0 })
-  if (work) {
-    await eachLimited(files, async (f) => void (f.changedAt = await changedAt(path, f.path)), 16)
-    files.sort((a, b) => (b.changedAt ?? 0) - (a.changedAt ?? 0) || a.path.localeCompare(b.path))
-  } else files.sort((a, b) => a.path.localeCompare(b.path))
+  return files
+}
+
+// Ce qui a changé depuis le dernier commit, du plus récent au plus ancien. Relu souvent : rien de plus que nécessaire.
+async function uncommittedOf(t: Target): Promise<RepoChanges> {
+  // Une branche ouverte dans aucun dossier n'a rien de non commité.
+  const files = t.live ? await filesOf(t, 'HEAD') : []
+  await eachLimited(files, async (f) => void (f.changedAt = await changedAt(t.path, f.path)), 16)
+  files.sort((a, b) => (b.changedAt ?? 0) - (a.changedAt ?? 0) || a.path.localeCompare(b.path))
   return {
     id: t.id,
-    path,
+    path: t.path,
     name: t.name,
     live: t.live,
-    branch,
-    base,
-    bases,
+    branch: t.branch,
+    base: t.base ?? t.branch,
+    bases: [],
     files,
-    work,
-    uncommitted: dirty.split('\0').filter(Boolean).length,
-    commits: lines(log),
-    web: webUrl(remote)
+    work: true,
+    uncommitted: files.length,
+    commits: []
   }
 }
 
@@ -172,14 +223,16 @@ async function changesOf(t: Target, chosenBase?: string, work = false): Promise<
 export async function listChanges(sessionId: string, bases: Record<string, string> = {}, all = false, work = false): Promise<RepoChanges[]> {
   const targets = await targetsFor(sessionId, all)
   shown.set(sessionId, new Map(targets.map((t) => [t.id, t])))
+  // Relevé avant la lecture : un fichier modifié pendant celle-ci sera vu au passage suivant.
+  if (work) seen.set(sessionId, await stateOfAll(targets))
   const found = new Map<string, RepoChanges>()
-  await eachLimited(targets, async (t) => void found.set(t.id, await changesOf(t, bases[t.id], work)), 8)
+  await eachLimited(targets, async (t) => void found.set(t.id, await (work ? uncommittedOf(t) : changesOf(t, bases[t.id]))), 8)
   const list = targets.map((t) => found.get(t.id)!)
   // Une branche déjà fusionnée, ou un dépôt sans changement, n'a rien à montrer.
-  const shownList = list.length > 1 ? list.filter((r) => r.files.length || r.commits.length || (!work && bases[r.id])) : list
+  const filled = list.length > 1 ? list.filter((r) => r.files.length || r.commits.length || (!work && bases[r.id])) : list
   // Ce qui n'est pas commité : le dépôt modifié le plus récemment d'abord.
-  if (work) shownList.sort((a, b) => (b.files[0]?.changedAt ?? 0) - (a.files[0]?.changedAt ?? 0))
-  return shownList
+  if (work) filled.sort((a, b) => (b.files[0]?.changedAt ?? 0) - (a.files[0]?.changedAt ?? 0))
+  return filled
 }
 
 export async function fileDiff(sessionId: string, id: string, base: string, file: string, work = false): Promise<string> {

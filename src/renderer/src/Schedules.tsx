@@ -1,4 +1,4 @@
-import type { Project, Schedule } from '../../shared/types'
+import { RUNNING, type Project, type Schedule } from '../../shared/types'
 
 export function Schedules({
   projects,
@@ -52,7 +52,7 @@ export function Schedules({
               <input type="checkbox" checked={s.enabled} onChange={(e) => patch(s.id, { enabled: e.target.checked })} />
               Activée
             </label>
-            <button onClick={() => window.api.runSchedule(s.id)}>Lancer maintenant</button>
+            <button disabled={s.lastOutput === RUNNING} onClick={() => window.api.runSchedule(s.id)}>Lancer maintenant</button>
             <button onClick={() => onChange(schedules.filter((x) => x.id !== s.id))}>Supprimer</button>
           </div>
           <textarea

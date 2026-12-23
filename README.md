@@ -14,6 +14,10 @@ Jarvis ne remplace pas Claude Code : il le lance pour vous (`claude --resume …
 - **Recherche** dans toutes les conversations, **plans** et **fichiers d'agents** de Claude Code, **tâches planifiées**, **limites d'utilisation** de votre abonnement.
 - **Tickets Jira** : les clés citées dans une discussion deviennent des liens vers les tickets.
 - **Liens** : ouverture dans le navigateur de votre choix (celui par défaut, Chrome, et Safari sur Mac ou Firefox sous Linux).
+- **Côte à côte** : deux discussions à l'écran, chacune sa moitié.
+- **Contexte utilisé** : la part du contexte déjà remplie, le modèle et le coût équivalent de chaque discussion, avec une alerte dans la liste à partir de 70 %.
+- **Réouverture** : au démarrage, Jarvis propose de rouvrir les discussions qui étaient ouvertes.
+- **Fichiers et images** : glissez-les dans une discussion pour en insérer le chemin.
 - **Apparence** : thème clair ou sombre, six couleurs au choix.
 
 ## Prérequis
@@ -132,6 +136,8 @@ Sous Linux, Ctrl seul reste au terminal (Ctrl+C y interrompt Claude, comme dans 
 | --- | --- | --- |
 | ⌘N | Ctrl+Maj+N | Nouvelle discussion |
 | ⌘F | Ctrl+Maj+F | Rechercher dans toutes les discussions |
+| ⌘G | Ctrl+Maj+G | Chercher dans la discussion affichée |
+| ⌘E | Ctrl+Maj+E | Mettre deux discussions côte à côte, ou revenir à une seule |
 | ⌘J | Ctrl+Maj+J | Aller à la prochaine discussion qui vous attend |
 | ⌃⇥ / ⌃⇧⇥ | Ctrl+Tab / Ctrl+Maj+Tab | Discussion ouverte suivante / précédente |
 | ⌘D | Ctrl+Maj+D | Voir les modifications |
@@ -152,8 +158,11 @@ Sur macOS, fermer la fenêtre ne coupe rien : les discussions et les tâches pla
 ```bash
 npm run dev     # lance l'application avec rechargement à chaud
 npm run build   # compile dans out/
+npm test        # ouvre l'application compilée avec un faux Claude et joue les scénarios de tests/
 npm run dist    # crée l'application pour le système en cours (Jarvis.app ou AppImage)
 ```
+
+Les tests n'utilisent ni vos données ni votre compte Claude. Ils sont aussi joués sous Linux par GitHub à chaque envoi.
 
 Organisation du code :
 

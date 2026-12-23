@@ -8,7 +8,9 @@ import { getStore } from './store'
 import type { ProjectWorktree, Worktree, WorktreeStatus } from '../shared/types'
 
 const run = promisify(execFile)
-const git = async (cwd: string, ...args: string[]) => (await run('git', ['-C', cwd, ...args], { maxBuffer: 8 << 20 })).stdout.trim()
+// Lecture seule : sans ces options, git réécrit l'index au passage et peut faire échouer un commit lancé au même moment.
+export const READ_ONLY = ['--no-optional-locks', '-c', 'diff.autoRefreshIndex=false']
+const git = async (cwd: string, ...args: string[]) => (await run('git', [...READ_ONLY, '-C', cwd, ...args], { maxBuffer: 8 << 20 })).stdout.trim()
 
 // Les worktrees créés par Jarvis vivent hors du dépôt (rien à ignorer dans git, pas de surprise pour les outils du projet).
 export const WORKTREES_ROOT = join(homedir(), '.jarvis', 'worktrees')

@@ -1,0 +1,43 @@
+// Deux discussions à l'écran : chacune sa moitié, le clavier va où l'on clique.
+exports.store = ({ session }) => ({ sessions: [session(1), session(2), session(3)] })
+exports.run = async (t) => {
+  const { ok, js, until, session } = t
+  const got = (n, text) => t.wait(async () => t.journal().includes(`recu ${session(n).id} ${text}`), 3000)
+  const titles = () => js(`['left', 'right'].map((s) => document.querySelector('.pane.' + s + ' .sh-title')?.value.slice(-1)).join('')`)
+  await t.project()
+  await t.open(1)
+  const full = await js(`document.querySelector('.term-card').offsetWidth`)
+  await js(`${t.row(2)}.querySelector('.beside-btn').click()`)
+  ok('deux discussions côte à côte', await until(`document.querySelectorAll('.pane').length === 2`) && (await titles()) === '12', await titles())
+  await t.wait(async () => t.journal().some((l) => l.startsWith(`ouverte ${session(2).id}`)))
+  await t.sleep(600)
+  const boxes = await js(`['left', 'right'].map((s) => { const b = document.querySelector('.term-card.' + s).getBoundingClientRect(); return [Math.round(b.left), Math.round(b.right), Math.round(b.width)] })`)
+  ok('chacune sa moitié, sans chevauchement', boxes[0][1] < boxes[1][0] && Math.abs(boxes[0][2] - boxes[1][2]) <= 2 && boxes[0][2] < full / 2, boxes)
+  ok('Claude connaît sa nouvelle largeur', await t.wait(async () => t.journal().some((l) => l.startsWith(`taille ${session(1).id}`))), t.journal())
+  await t.type('droite')
+  ok('le clavier va à celle qu’on vient d’ouvrir', await got(2, 'droite'), t.journal())
+  const click = async (x, y) => { for (const type of ['mouseDown', 'mouseUp']) t.wc.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 }); await t.sleep(300) }
+  await click(boxes[0][0] + 100, 300)
+  await t.type('gauche')
+  ok('un clic à gauche y amène le clavier', await got(1, 'gauche'), t.journal())
+  ok('chacune garde sa place', (await titles()) === '12' && (await js(`document.querySelector('.term-card.focused').classList.contains('left')`)), await titles())
+  const over = await js(`[...document.querySelectorAll('.pane')].map((p) => { const h = p.querySelector('.session-header'); return h.scrollWidth - h.clientWidth })`)
+  ok('bandeaux sans débordement', over.every((o) => o <= 0), over)
+  await t.shot('cote-a-cote')
+
+  await t.focus('.right')
+  await t.type('répondre')
+  await t.focus('.left')
+  await t.sleep(700)
+  ok('pas de notification pour une discussion à l’écran', t.seen.notifications.length === 0, t.seen.notifications)
+
+  await t.open(3)
+  ok('la liste remplace le côté actif', (await titles()) === '32', await titles())
+  await js(`document.querySelector('.pane.right .sh-leave').click()`)
+  ok('retirer un côté rend toute la place', await until(`document.querySelectorAll('.pane').length === 1 && document.querySelector('.pane.full .sh-title').value === 'Discussion 3'`))
+  ok('sans arrêter Claude', (await js(`window.api.getRunning()`)).length === 3)
+  await t.menu('beside')
+  ok('raccourci : côte à côte', await until(`document.querySelectorAll('.pane').length === 2`))
+  await t.menu('beside')
+  ok('raccourci : retour à une seule', await until(`document.querySelectorAll('.pane').length === 1`))
+}

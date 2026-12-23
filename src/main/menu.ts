@@ -47,11 +47,13 @@ export function setupMenu(getWin: () => BrowserWindow | null) {
         submenu: [
           item('Nouvelle discussion', keys('Cmd+N', 'Ctrl+Shift+N'), 'new'),
           item('Rechercher…', keys('Cmd+F', 'Ctrl+Shift+F'), 'search'),
+          item('Chercher dans la discussion…', keys('Cmd+G', 'Ctrl+Shift+G'), 'find'),
           sep,
           item('Discussion ouverte suivante', 'Ctrl+Tab', 'next'),
           item('Discussion ouverte précédente', 'Ctrl+Shift+Tab', 'previous'),
           item('Prochaine discussion qui vous attend', keys('Cmd+J', 'Ctrl+Shift+J'), 'waiting'),
           sep,
+          item('Côte à côte', keys('Cmd+E', 'Ctrl+Shift+E'), 'beside'),
           item('Voir les modifications', keys('Cmd+D', 'Ctrl+Shift+D'), 'changes'),
           item('Arrêter la discussion', keys('Cmd+Shift+W', 'Ctrl+Shift+W'), 'close')
         ]
@@ -83,7 +85,7 @@ export function setupMenu(getWin: () => BrowserWindow | null) {
           { role: 'resetZoom', label: 'Taille réelle', registerAccelerator: MAC },
           sep,
           { role: 'togglefullscreen', label: 'Plein écran' },
-          // Recharger la page fermerait les terminaux affichés : réservé au développement.
+          // Recharger et inspecter la page : réservé au développement.
           ...(app.isPackaged ? [] : ([sep, { role: 'reload' }, { role: 'toggleDevTools' }] as MenuItemConstructorOptions[]))
         ]
       },

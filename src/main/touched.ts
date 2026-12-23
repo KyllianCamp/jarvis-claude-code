@@ -7,7 +7,7 @@ import { promisify } from 'util'
 import type { Project, Session } from '../shared/types'
 import { eachLimited, readTranscript, type ToolCall } from './transcripts'
 import { sessionTranscript } from './usage'
-import { gitRepos } from './worktrees'
+import { gitRepos, READ_ONLY } from './worktrees'
 
 // Branches et dossiers modifiés par une discussion. Claude Code ne note que la branche du dossier où il a démarré,
 // et les dépôts changent de branche d'une discussion à l'autre : on rapproche donc l'heure des commandes de la
@@ -25,7 +25,7 @@ export interface Target {
 
 const run = promisify(execFile)
 const git = async (cwd: string, ...args: string[]) =>
-  (await run('git', ['-C', cwd, '-c', 'core.quotepath=false', ...args], { maxBuffer: 64 << 20 }).catch(() => ({ stdout: '' }))).stdout
+  (await run('git', [...READ_ONLY, '-C', cwd, '-c', 'core.quotepath=false', ...args], { maxBuffer: 64 << 20 }).catch(() => ({ stdout: '' }))).stdout
 
 const ABSOLUTE = /(?:~|\/Users|\/home|\/private|\/tmp|\/Volumes|\/opt)\/[^\s"'`;|&<>()$:]+/g
 const BACKGROUND = 600 // une commande lancée en arrière-plan continue après sa réponse
@@ -42,6 +42,9 @@ async function callsOf(session: Session, project: Project): Promise<ToolCall[]> 
   })
   return calls
 }
+
+// Dossier git commun de chaque dépôt : il ne change pas, inutile de le redemander à git à chaque lecture.
+const commonDirs = new Map<string, string>()
 
 // Dépôts (dossier git commun) du projet et des chemins cités par la discussion.
 async function repositories(project: Project, calls: ToolCall[]): Promise<Map<string, string>> {
@@ -63,7 +66,8 @@ async function repositories(project: Project, calls: ToolCall[]): Promise<Map<st
   }
   const commons = new Map<string, string>()
   await eachLimited([...found], async (root) => {
-    const common = (await git(root, 'rev-parse', '--path-format=absolute', '--git-common-dir')).trim()
+    const common = commonDirs.get(root) ?? (await git(root, 'rev-parse', '--path-format=absolute', '--git-common-dir')).trim()
+    if (common) commonDirs.set(root, common)
     if (common && !commons.has(common)) commons.set(common, root)
   }, 8)
   return commons
